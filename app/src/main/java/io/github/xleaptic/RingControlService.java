@@ -46,11 +46,33 @@ public final class RingControlService extends AccessibilityService {
         if (unlocked() && focusedApp(null, null)) startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
     }
 
-    @SuppressWarnings("deprecation") // This is an input display, not a layout inside an activity window.
     void touch(Action action, String camera, int x, int y) {
-        if (!unlocked() || (action == Action.SHUTTER && camera == null)) return;
+        performTouch(action, camera, x, y);
+    }
+
+    boolean isUnlocked() { return unlocked(); }
+
+    boolean tapCenter() { return performTouch(Action.TAP, null, 50, 50); }
+
+    boolean swipeScreen(boolean up) { return performTouch(up ? Action.SWIPE_UP : Action.SWIPE_DOWN, null, 50, 50); }
+
+    /** 当前前台窗口包名；用于没有通知使用权时判断播放声音的是不是音乐 App。 */
+    String currentPackage() {
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        if (root == null) return null;
+        try {
+            CharSequence name = root.getPackageName();
+            return name == null ? null : name.toString();
+        } finally {
+            root.recycle();
+        }
+    }
+
+    @SuppressWarnings("deprecation") // This is an input display, not a layout inside an activity window.
+    boolean performTouch(Action action, String camera, int x, int y) {
+        if (!unlocked() || (action == Action.SHUTTER && camera == null)) return false;
         Display display = getSystemService(DisplayManager.class).getDisplay(Display.DEFAULT_DISPLAY);
-        if (display == null) return;
+        if (display == null) return false;
         Point size = new Point();
         display.getRealSize(size);
         int startX = x, endX = x, startY = y, endY = y;
@@ -67,7 +89,7 @@ public final class RingControlService extends AccessibilityService {
         endY = (size.y - 1) * endY / 100;
         Rect area = new Rect(Math.min(startX, endX), Math.min(startY, endY),
                 Math.max(startX, endX) + 1, Math.max(startY, endY) + 1);
-        if (!focusedApp(area, action == Action.SHUTTER ? camera : null)) return;
+        if (!focusedApp(area, action == Action.SHUTTER ? camera : null)) return false;
 
         Path path = new Path();
         path.moveTo(startX, startY);
@@ -76,7 +98,9 @@ public final class RingControlService extends AccessibilityService {
         GestureDescription.StrokeDescription stroke = new GestureDescription.StrokeDescription(path, 0, tap ? 65 : 150);
         if (!dispatchGesture(new GestureDescription.Builder().addStroke(stroke).build(), null, null)) {
             Toast.makeText(this, "系统未接受戒指触控", Toast.LENGTH_SHORT).show();
+            return false;
         }
+        return true;
     }
 
     private boolean unlocked() {

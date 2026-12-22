@@ -32,6 +32,8 @@ final class RingSession implements RingClient.Listener {
     private final PcRelay pcRelay;
     private final Handler main = new Handler(Looper.getMainLooper());
     final RingClient client;
+    private final GlassesMode glassesMode;
+    private final MediaState mediaState;
     private MainActivity ui;
     private RingControlService control;
     private RingClient.State state = RingClient.State.IDLE;
@@ -47,6 +49,8 @@ final class RingSession implements RingClient.Listener {
         this.context = context;
         runtime = SyncRuntime.get(context);
         client = new RingClient(context, this);
+        glassesMode = GlassesMode.get(context);
+        mediaState = MediaState.get(context);
         devices = context.getSharedPreferences("device", Context.MODE_PRIVATE);
         gestures = GestureActions.preferences(context);
         pcRelay = new PcRelay(main::post, status -> {
@@ -194,6 +198,17 @@ final class RingSession implements RingClient.Listener {
         if (forwardToPc) {
             // Keep the selected destination even when the PC is unavailable.
             if (foreground != null || control != null) pcRelay.send(gesture);
+            return;
+        }
+        String foregroundPackage = control != null ? control.currentPackage() : null;
+        ContextRouter.Mode mode = ContextRouter.mode(glassesMode, mediaState, foregroundPackage);
+        if (ContextRouter.handle(mode, gesture, context, control)) return;
+        // 眼镜专属态下上下滑保持原绑定；没有单独绑定时再走音乐/滑屏智能路由。
+        if (mode == ContextRouter.Mode.GLASSES
+                && (gesture == Gesture.SWIPE_UP || gesture == Gesture.SWIPE_DOWN)
+                && !gestures.contains(address + "." + gesture)) {
+            ContextRouter.handleGlassesSwipe(gesture, context, control,
+                    mediaState.musicPlaying(foregroundPackage));
             return;
         }
         GestureActions.run(context, client, state == RingClient.State.READY, control, foreground, address, gesture);

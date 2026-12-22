@@ -95,7 +95,7 @@ final class GestureActions {
         }
     }
 
-    private static void media(Context context, int key) {
+    static void media(Context context, int key) {
         AudioManager audio = context.getSystemService(AudioManager.class);
         long now = SystemClock.uptimeMillis();
         audio.dispatchMediaKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_DOWN, key, 0));

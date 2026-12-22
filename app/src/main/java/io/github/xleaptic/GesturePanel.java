@@ -33,12 +33,14 @@ final class GesturePanel {
     private final SharedPreferences preferences;
     private final Ui ui;
     private AlertDialog panel, editor;
-    private TextView stateText, preview;
-    private Button modeButton, permissionButton;
+    private TextView stateText, preview, glassesStatus;
+    private Button modeButton, permissionButton, listenerButton;
     private LinearLayout rows;
     private String editing;
     private Integer observed;
     private long generation;
+    private final Runnable glassesListener = this::updateGlassesStatus;
+    private boolean glassesListening;
 
     GesturePanel(Activity activity, RingSession session, Supplier<String> activeRing, BooleanSupplier ready) {
         this.activity = activity;
@@ -52,10 +54,20 @@ final class GesturePanel {
 
     void close() {
         generation++;
+        stopGlassesListener();
         if (editor != null) editor.dismiss();
         if (panel != null && panel.isShowing()) {
             ring.clearPendingGestures();
             panel.dismiss();
+        }
+        glassesStatus = null;
+        listenerButton = null;
+    }
+
+    private void stopGlassesListener() {
+        if (glassesListening) {
+            GlassesMode.get(activity).removeListener(glassesListener);
+            glassesListening = false;
         }
     }
     private void toast(String text) {
@@ -88,6 +100,8 @@ final class GesturePanel {
         LinearLayout form = ui.col(); ui.pad(form, 20, 10);
         stateText = ui.text("正在读取戒指模式…", 15, Ui.INK, false); form.addView(stateText);
         ui.gap(form, 6);
+        glassesStatus = ui.text("", 14, Ui.INK, false); form.addView(glassesStatus);
+        ui.gap(form, 8);
         modeButton = ui.button("启用自定义手势", true, this::toggle);
         modeButton.setEnabled(false); form.addView(modeButton);
         ui.gap(form, 8);
@@ -97,6 +111,16 @@ final class GesturePanel {
         form.addView(ui.text("跨应用打开应用、点按、滑屏和快门需要在系统中启用「"
                 + activity.getString(R.string.ring_control_label)
                 + "」。只使用窗口位置和应用包名核对触控目标。", 14, Ui.MUTED, false));
+        ui.gap(form, 8);
+        listenerButton = ui.button("", false,
+                () -> activity.startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)));
+        form.addView(listenerButton);
+        updatePermission();
+        form.addView(ui.text("通知使用权仅用于读取当前音乐/视频会话的播放状态；未授权时降级为系统音频状态与前台应用判断。",
+                14, Ui.MUTED, false));
+        GlassesMode.get(activity).addListener(glassesListener);
+        glassesListening = true;
+        updateGlassesStatus();
         ui.gap(form, 12);
         form.addView(ui.text("此页用于预览手势。关闭预览或切到目标应用后，再做手势即可执行绑定的动作。",
                 14, Ui.MUTED, false));
@@ -106,7 +130,14 @@ final class GesturePanel {
         ScrollView scroll = new ScrollView(activity); scroll.addView(form);
         panel = new AlertDialog.Builder(activity).setTitle("手势与动作").setView(scroll)
                 .setPositiveButton("关闭预览", null).show();
-        panel.setOnDismissListener(dialog -> { if (generation == token) ring.clearPendingGestures(); });
+        panel.setOnDismissListener(dialog -> {
+            if (generation == token) {
+                ring.clearPendingGestures();
+                stopGlassesListener();
+                glassesStatus = null;
+                listenerButton = null;
+            }
+        });
         ring.readGestureMode(mode -> {
             if (!visible(token)) return;
             observed = mode;
@@ -114,9 +145,22 @@ final class GesturePanel {
         });
     }
 
+    private void updateGlassesStatus() {
+        if (glassesStatus == null) return;
+        GlassesMode g = GlassesMode.get(activity);
+        MediaState.Kind media = MediaState.get(activity).musicKind(null);
+        String scheme = g.active() ? "小米 AI 眼镜专属触控"
+                : (media == MediaState.Kind.PLAYING ? "音乐播放路由" : "滑屏 / 点屏路由");
+        glassesStatus.setText("眼镜蓝牙：" + (g.bluetoothConnected() ? "已连接" : "未连接")
+                + "\nXiaoLink 后台：" + g.xiaolinkLabel()
+                + "\n当前方案：" + scheme);
+    }
+
     void updatePermission() {
         if (permissionButton != null) permissionButton.setText(session.canControlOtherApps()
                 ? "跨应用控制已开启 · 系统设置" : "开启跨应用控制");
+        if (listenerButton != null) listenerButton.setText(MediaState.get(activity).hasNotificationAccess()
+                ? "通知使用权已开启 · 系统设置" : "开启通知使用权（识别音乐播放）");
     }
 
     private void updateMode() {
