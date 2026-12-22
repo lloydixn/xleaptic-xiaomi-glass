@@ -39,6 +39,8 @@ public class MediaStateTest {
     @Test public void fallbackDoesNotTreatShortVideoAudioAsMusic() {
         assertEquals(MediaState.Kind.NONE, MediaState.fallback(false, "com.ss.android.ugc.aweme"));
         assertEquals(MediaState.Kind.NONE, MediaState.fallback(true, "com.ss.android.ugc.aweme"));
+        assertEquals(MediaState.Kind.NONE, MediaState.fallback(true, "com.xingin.xhs"));
+        assertEquals(MediaState.Kind.PLAYING, MediaState.fallback(true, "com.miui.home"));
         assertEquals(MediaState.Kind.PLAYING, MediaState.fallback(true, null));
         assertEquals(MediaState.Kind.PLAYING, MediaState.fallback(true, "com.netease.cloudmusic"));
     }

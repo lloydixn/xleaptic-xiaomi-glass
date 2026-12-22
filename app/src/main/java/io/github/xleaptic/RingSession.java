@@ -204,6 +204,7 @@ final class RingSession implements RingClient.Listener {
         String foregroundPackage = control != null ? control.currentPackage() : null;
         boolean musicPlaying = mediaState.musicPlaying(foregroundPackage);
         ContextRouter.Mode mode = ContextRouter.mode(glassesMode, musicPlaying);
+        android.util.Log.i("Xleaptic", "route mode=" + mode + " music=" + musicPlaying + " fg=" + foregroundPackage);
         if (ContextRouter.handle(mode, musicPlaying, gesture, context, control, address)) return;
         GestureActions.run(context, client, state == RingClient.State.READY, control, foreground, address, gesture);
     }

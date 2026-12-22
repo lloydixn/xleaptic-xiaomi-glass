@@ -36,6 +36,10 @@ final class MediaState {
     private static final String[] NOT_MUSIC_HINTS = {
             "video", "aweme", "douyin", "kuaishou", "bilibili", "short", "tiktok", "reels"
     };
+    private static final String[] FEED_HINTS = {
+            "aweme", "douyin", "kuaishou", "bilibili", "xiaohongshu", "xingin", "weibo",
+            "tiktok", "reels", "shortvideo", "kuaikan", "zhihu", "toutiao", "youtube"
+    };
     private static MediaState instance;
 
     private final Context context;
@@ -91,11 +95,20 @@ final class MediaState {
         return paused ? Kind.PAUSED : Kind.NONE;
     }
 
-    /** 没有通知使用权时的近似：前台是短视频等非音乐 App 时，即使有声音也不按音乐处理。 */
+    /** 没有通知使用权时的近似：只有前台是短视频/信息流类 App 时，才把声音视为非音乐。 */
     static Kind fallback(boolean audioActive, String foregroundPackage) {
         if (!audioActive) return Kind.NONE;
-        if (foregroundPackage != null && !isMusicPackage(foregroundPackage)) return Kind.NONE;
+        if (foregroundPackage != null && !isMusicPackage(foregroundPackage) && isFeedPackage(foregroundPackage)) {
+            return Kind.NONE;
+        }
         return Kind.PLAYING;
+    }
+
+    static boolean isFeedPackage(String pkg) {
+        if (pkg == null) return false;
+        String p = pkg.toLowerCase(Locale.ROOT);
+        for (String hint : FEED_HINTS) if (p.contains(hint)) return true;
+        return false;
     }
 
     boolean hasNotificationAccess() {
