@@ -12,7 +12,7 @@ import io.github.xleaptic.protocol.Gesture;
  * 手势上下文路由器：每次手势事件到来时实时判断当前状态并执行对应动作。
  *
  * 小米 AI 眼镜专属态（眼镜蓝牙已连接且 XiaoLink 会话心跳就绪）：
- *   单击 = 不执行动作（保留）
+ *   单击 = 播放/暂停
  *   双击 = 拍照
  *   三击 = 开始录像
  *   长按 = 结束录像
@@ -45,7 +45,7 @@ final class ContextRouter {
         if (mode == Mode.GLASSES) {
             switch (gesture) {
                 case SINGLE_TAP:
-                    // 专属态未定义单击，消费掉避免误触发旧绑定。
+                    GestureActions.media(context, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE);
                     return true;
                 case DOUBLE_TAP:
                 case TRIPLE_TAP:
