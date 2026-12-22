@@ -5,7 +5,8 @@ import java.util.function.Consumer;
 /** Android smart-touch mode and unsolicited custom-button notifications. */
 public final class RingTouch {
     public static final int EVENT_MODE = 9;
-    public static final long TAP_WINDOW_MS = 450;
+    /** 连击归组窗口：给较慢的双击/三击留余量，避免被拆成多次单击。 */
+    public static final long TAP_WINDOW_MS = 650;
     private int taps;
     private long lastTap;
 

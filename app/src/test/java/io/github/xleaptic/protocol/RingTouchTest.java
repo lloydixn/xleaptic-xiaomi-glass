@@ -32,8 +32,8 @@ public class RingTouchTest {
         assertFalse(touch.hasPendingTaps());
         touch.flush(events::add);
         touch.accept(3, 1000, events::add);
-        touch.accept(3, 1500, events::add); // delayed event loop: previous single has expired
-        touch.accept(3, 1700, events::add);
+        touch.accept(3, 1700, events::add); // delayed event loop: previous single has expired
+        touch.accept(3, 1900, events::add);
         touch.flush(events::add);
         assertEquals(Arrays.asList(Gesture.TRIPLE_TAP, Gesture.SINGLE_TAP, Gesture.DOUBLE_TAP), events);
     }

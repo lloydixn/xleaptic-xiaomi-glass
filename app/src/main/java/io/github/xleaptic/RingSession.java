@@ -191,6 +191,7 @@ final class RingSession implements RingClient.Listener {
     }
 
     @Override public void onGesture(Gesture gesture) {
+        android.util.Log.i("Xleaptic", "ring gesture " + gesture);
         if (state != RingClient.State.READY && state != RingClient.State.SYNCING) return;
         MainActivity foreground = ui != null && ui.handlesForegroundGestures() ? ui : null;
         if (foreground != null && foreground.previewGesture(address, gesture)) return;

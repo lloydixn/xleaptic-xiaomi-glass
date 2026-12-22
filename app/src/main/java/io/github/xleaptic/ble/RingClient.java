@@ -524,6 +524,7 @@ public final class RingClient {
         if (!serial && (state == State.READY || state == State.SYNCING)) {
             int event = RingTouch.buttonEvent(data);
             if (event != 0) {
+                android.util.Log.i("Xleaptic", "ring button event=" + event);
                 main.removeCallbacks(finishTaps);
                 touch.accept(event, SystemClock.uptimeMillis(), listener::onGesture);
                 if (touch.hasPendingTaps()) main.postDelayed(finishTaps, RingTouch.TAP_WINDOW_MS);

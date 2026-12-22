@@ -51,7 +51,7 @@ xLeaptic 是 Leaptic 戒指的非官方 Android 客户端。它通过低功耗�
 
 在「手势与动作」页可查看「眼镜蓝牙 / XiaoLink 后台 / 当前方案」状态，并跳转开启辅助功能与通知使用权。眼镜联动需要手机同时安装并保持 XiaoLink 的眼镜连接服务运行，且 XiaoLink 已合入接收 `RING_GESTURE` 广播与会话心跳的补丁。
 
-相邻点击间隔在 450 毫秒内时，xLeaptic 将它们合并，每一组只执行一次。要交给自动化应用处理，可选「通知自动化应用」，输入接收方包名。广播 action 为 `io.github.xleaptic.action.RING_GESTURE`，字符串参数 `gesture` 取值为 `SWIPE_UP`、`SWIPE_DOWN`、`SINGLE_TAP`、`DOUBLE_TAP`、`TRIPLE_TAP` 或 `LONG_PRESS`。
+相邻点击间隔在 650 毫秒内时，xLeaptic 将它们合并，每一组只执行一次。要交给自动化应用处理，可选「通知自动化应用」，输入接收方包名。广播 action 为 `io.github.xleaptic.action.RING_GESTURE`，字符串参数 `gesture` 取值为 `SWIPE_UP`、`SWIPE_DOWN`、`SINGLE_TAP`、`DOUBLE_TAP`、`TRIPLE_TAP` 或 `LONG_PRESS`。
 
 ### 管理闹钟
 
