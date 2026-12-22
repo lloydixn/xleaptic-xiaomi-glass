@@ -149,8 +149,8 @@ final class GesturePanel {
         if (glassesStatus == null) return;
         GlassesMode g = GlassesMode.get(activity);
         MediaState.Kind media = MediaState.get(activity).musicKind(null);
-        String scheme = g.active() ? "小米 AI 眼镜专属触控"
-                : (media == MediaState.Kind.PLAYING ? "音乐播放路由" : "滑屏 / 点屏路由");
+        String scheme = g.active() ? "小米 AI 眼镜专属触控（双击拍照 / 三击录像 / 长按结束）"
+                : (media == MediaState.Kind.PLAYING ? "日常手势 · 音乐播放路由" : "日常手势 · 滑屏 / 点屏路由");
         glassesStatus.setText("眼镜蓝牙：" + (g.bluetoothConnected() ? "已连接" : "未连接")
                 + "\nXiaoLink 后台：" + g.xiaolinkLabel()
                 + "\n当前方案：" + scheme);
@@ -258,6 +258,10 @@ final class GesturePanel {
                 .putString(key + ".argument", argument).putString(key + ".label", title);
         if (x != null) change.putInt(key + ".x", x).putInt(key + ".y", y);
         else change.remove(key + ".x").remove(key + ".y");
+        if (selected == Action.SHUTTER && argument != null && x != null && y != null) {
+            change.putString("shutter.package", argument).putInt("shutter.x", x).putInt("shutter.y", y)
+                    .putString("shutter.label", title);
+        }
         change.apply();
         renderRows();
     }

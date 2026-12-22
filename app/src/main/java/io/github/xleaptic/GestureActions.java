@@ -57,9 +57,7 @@ final class GestureActions {
                             AudioManager.FLAG_SHOW_UI);
                     break;
                 case SOUND:
-                    ToneGenerator tone = new ToneGenerator(AudioManager.STREAM_MUSIC, 80);
-                    tone.startTone(ToneGenerator.TONE_PROP_BEEP2, 600);
-                    new Handler(Looper.getMainLooper()).postDelayed(tone::release, 700);
+                    sound(context);
                     break;
                 case VIBRATE_RING: case SYNC:
                     if (!ready) Toast.makeText(context, "戒指正忙，请稍后再试", Toast.LENGTH_SHORT).show();
@@ -100,5 +98,12 @@ final class GestureActions {
         long now = SystemClock.uptimeMillis();
         audio.dispatchMediaKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_DOWN, key, 0));
         audio.dispatchMediaKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_UP, key, 0));
+    }
+
+    /** 让手机响一声（日常态三击）。 */
+    static void sound(Context context) {
+        ToneGenerator tone = new ToneGenerator(AudioManager.STREAM_MUSIC, 80);
+        tone.startTone(ToneGenerator.TONE_PROP_BEEP2, 600);
+        new Handler(Looper.getMainLooper()).postDelayed(tone::release, 700);
     }
 }

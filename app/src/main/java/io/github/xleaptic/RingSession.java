@@ -202,16 +202,9 @@ final class RingSession implements RingClient.Listener {
             return;
         }
         String foregroundPackage = control != null ? control.currentPackage() : null;
-        ContextRouter.Mode mode = ContextRouter.mode(glassesMode, mediaState, foregroundPackage);
-        if (ContextRouter.handle(mode, gesture, context, control)) return;
-        // 眼镜专属态下上下滑保持原绑定；没有单独绑定时再走音乐/滑屏智能路由。
-        if (mode == ContextRouter.Mode.GLASSES
-                && (gesture == Gesture.SWIPE_UP || gesture == Gesture.SWIPE_DOWN)
-                && GestureActions.action(gestures, address + "." + gesture) == GestureActions.Action.NONE) {
-            ContextRouter.handleGlassesSwipe(gesture, context, control,
-                    mediaState.musicPlaying(foregroundPackage));
-            return;
-        }
+        boolean musicPlaying = mediaState.musicPlaying(foregroundPackage);
+        ContextRouter.Mode mode = ContextRouter.mode(glassesMode, musicPlaying);
+        if (ContextRouter.handle(mode, musicPlaying, gesture, context, control, address)) return;
         GestureActions.run(context, client, state == RingClient.State.READY, control, foreground, address, gesture);
     }
 
