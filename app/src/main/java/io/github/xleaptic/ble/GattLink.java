@@ -173,6 +173,9 @@ final class GattLink {
                     fail("设备缺少 Leaptic 命令通道");
                     return;
                 }
+                // 手势事件对延迟敏感：请求较短连接间隔（失败时系统保持默认间隔）。
+                try { source.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH); }
+                catch (RuntimeException ignored) {}
                 BluetoothGattService serial = source.getService(SERIAL_SERVICE);
                 if (serial != null) {
                     serialTx = serial.getCharacteristic(SERIAL_TX);

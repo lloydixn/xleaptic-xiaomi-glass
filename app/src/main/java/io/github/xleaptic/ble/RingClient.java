@@ -3,6 +3,7 @@ package io.github.xleaptic.ble;
 import android.content.Context;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PowerManager;
 import android.os.SystemClock;
 
 import java.time.LocalDate;
@@ -107,6 +108,8 @@ public final class RingClient {
     }
 
     private final Listener listener;
+    private final Context app;
+    private final PowerManager.WakeLock tapWakeLock;
     private Runnable stopWatchingHandoff;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final GattLink link;
@@ -126,10 +129,30 @@ public final class RingClient {
     private final RingTouch touch = new RingTouch();
     private final Runnable finishTaps = this::flushTaps;
 
-    private void flushTaps() { touch.flush(listener::onGesture); }
+    private void flushTaps() {
+        releaseTapWakeLock();
+        touch.flush(listener::onGesture);
+    }
+
+    private void holdTapWakeLock() {
+        try {
+            tapWakeLock.acquire(RingTouch.TAP_WINDOW_MS + 1500);
+        } catch (RuntimeException ignored) {}
+    }
+
+    private void releaseTapWakeLock() {
+        try {
+            if (tapWakeLock.isHeld()) tapWakeLock.release();
+        } catch (RuntimeException ignored) {}
+    }
 
     public RingClient(Context context, Listener listener) {
         this.listener = listener;
+        app = context.getApplicationContext();
+        PowerManager power = app.getSystemService(PowerManager.class);
+        tapWakeLock = power == null ? null
+                : power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "xleaptic:tap-window");
+        if (tapWakeLock != null) tapWakeLock.setReferenceCounted(false);
         link = new GattLink(context, main, this);
     }
 
@@ -215,6 +238,7 @@ public final class RingClient {
 
     public void clearPendingGestures() {
         main.removeCallbacks(finishTaps);
+        releaseTapWakeLock();
         touch.reset();
     }
 
@@ -526,8 +550,10 @@ public final class RingClient {
             if (event != 0) {
                 android.util.Log.i("Xleaptic", "ring button event=" + event);
                 main.removeCallbacks(finishTaps);
-                touch.accept(event, SystemClock.uptimeMillis(), listener::onGesture);
+                if (event == 3) holdTapWakeLock();
+                touch.accept(event, SystemClock.elapsedRealtime(), listener::onGesture);
                 if (touch.hasPendingTaps()) main.postDelayed(finishTaps, RingTouch.TAP_WINDOW_MS);
+                else releaseTapWakeLock();
                 return;
             }
         }

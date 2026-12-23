@@ -44,6 +44,9 @@ final class RingSession implements RingClient.Listener {
     private boolean forwardToPc;
     private String relayStatus = "局域网转发已关闭";
     private RingClient.Listener backgroundReader;
+    private static final long[] RECONNECT_DELAYS_MS = { 1500, 3000, 6000, 12000, 30000 };
+    private int reconnectAttempt;
+    private final Runnable reconnectTask = this::reconnectFromBackground;
 
     private RingSession(Context context) {
         this.context = context;
@@ -76,15 +79,46 @@ final class RingSession implements RingClient.Listener {
         control = service;
         client.clearPendingGestures();
         if (ui != null) ui.updateGesturePermission();
+        GestureKeepAliveService.sync(context);
+        if (state == RingClient.State.IDLE) scheduleGestureReconnect(0);
     }
 
     void detach(RingControlService service) {
         if (control != service) return;
         control = null;
         client.clearPendingGestures();
+        cancelGestureReconnect();
         if (ui != null) ui.updateGesturePermission();
         closeIfUnused();
         releaseIdleConnection();
+        GestureKeepAliveService.sync(context);
+    }
+
+    boolean shouldKeepGestureAlive() {
+        return control != null && keepsGestureConnection() && !address.isEmpty()
+                && !RingHandoff.isPaused(context, address);
+    }
+
+    private void cancelGestureReconnect() {
+        main.removeCallbacks(reconnectTask);
+    }
+
+    private void scheduleGestureReconnect(long delayMs) {
+        if (!shouldKeepGestureAlive() || state != RingClient.State.IDLE || changingMode) return;
+        main.removeCallbacks(reconnectTask);
+        long delay = delayMs >= 0 ? delayMs
+                : RECONNECT_DELAYS_MS[Math.min(reconnectAttempt, RECONNECT_DELAYS_MS.length - 1)];
+        reconnectAttempt++;
+        Log.i("Xleaptic", "schedule ring reconnect in " + delay + " ms");
+        main.postDelayed(reconnectTask, delay);
+    }
+
+    private void reconnectFromBackground() {
+        if (!shouldKeepGestureAlive() || state != RingClient.State.IDLE || changingMode) return;
+        connectingAddress = address;
+        connectingName = devices.getString("name", address);
+        Log.i("Xleaptic", "background ring reconnect");
+        client.connect(address);
     }
 
     boolean canControlOtherApps() { return control != null; }
@@ -108,7 +142,11 @@ final class RingSession implements RingClient.Listener {
     void setChangingMode(boolean changing) {
         changingMode = changing;
         client.clearPendingGestures();
-        if (!changing) closeIfUnused();
+        if (!changing) {
+            closeIfUnused();
+            GestureKeepAliveService.sync(context);
+            if (state == RingClient.State.IDLE) scheduleGestureReconnect(0);
+        }
     }
 
     private boolean keepsGestureConnection() {
@@ -121,7 +159,11 @@ final class RingSession implements RingClient.Listener {
         if (ui != null) return;
         if (control == null && forwardToPc) stopPcRelay();
         if (state == RingClient.State.IDLE) return;
-        if (!keepsGestureConnection()) client.close();
+        if (!keepsGestureConnection()) {
+            cancelGestureReconnect();
+            client.close();
+            GestureKeepAliveService.sync(context);
+        }
     }
 
     private boolean isOffscreen() { return ui == null || !ui.isVisible(); }
@@ -152,6 +194,8 @@ final class RingSession implements RingClient.Listener {
 
     void connect(String mac, String name) {
         BleSession.claimForeground(this, client::disconnect, this::idleOffscreen);
+        cancelGestureReconnect();
+        reconnectAttempt = 0;
         connectingAddress = mac;
         connectingName = name;
         client.connect(mac);
@@ -160,8 +204,10 @@ final class RingSession implements RingClient.Listener {
     void disconnectByUser() {
         String ring = state == RingClient.State.CONNECTING ? connectingAddress : address;
         RingHandoff.pause(context, ring);
+        cancelGestureReconnect();
         if (forwardToPc) stopPcRelay();
         client.disconnect();
+        GestureKeepAliveService.sync(context);
     }
 
     @Override public void onState(RingClient.State next, String message) {
@@ -171,12 +217,18 @@ final class RingSession implements RingClient.Listener {
             SyncJobs.reconcile(context, runtime.settings);
             SyncJobs.requestExports(context, runtime.settings, address);
         }
+        state = next;
+        detail = message;
         if (next == RingClient.State.IDLE) {
             battery = -1;
             BleSession.releaseForeground(this);
+            scheduleGestureReconnect(-1);
+            GestureKeepAliveService.sync(context);
+        } else if (next == RingClient.State.READY) {
+            reconnectAttempt = 0;
+            cancelGestureReconnect();
+            GestureKeepAliveService.sync(context);
         }
-        state = next;
-        detail = message;
         if (ui != null) ui.onState(next, message);
         if (next == RingClient.State.READY && isOffscreen()) main.post(this::releaseIdleConnection);
     }
@@ -201,10 +253,12 @@ final class RingSession implements RingClient.Listener {
             if (foreground != null || control != null) pcRelay.send(gesture);
             return;
         }
-        String foregroundPackage = control != null ? control.currentPackage() : null;
+        boolean notificationAccess = mediaState.hasNotificationAccess();
+        String foregroundPackage = control != null && !notificationAccess ? control.currentPackage() : null;
         boolean musicPlaying = mediaState.musicPlaying(foregroundPackage);
         ContextRouter.Mode mode = ContextRouter.mode(glassesMode, musicPlaying);
-        android.util.Log.i("Xleaptic", "route mode=" + mode + " music=" + musicPlaying + " fg=" + foregroundPackage);
+        android.util.Log.i("Xleaptic", "route mode=" + mode + " music=" + musicPlaying + " fg=" + foregroundPackage
+                + " notify=" + notificationAccess);
         if (ContextRouter.handle(mode, musicPlaying, gesture, context, control, address)) return;
         GestureActions.run(context, client, state == RingClient.State.READY, control, foreground, address, gesture);
     }
