@@ -1,147 +1,226 @@
-<p align="center">
-    <a href="https://linux.do" alt="LINUX DO">
-        <img
-            src="https://img.shields.io/badge/LINUX-DO-FFB003.svg?logo=data:image/svg%2bxml;base64,DQo8c3ZnIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyIgd2lkdGg9IjEwMCIgaGVpZ2h0PSIxMDAiPjxwYXRoIGQ9Ik00Ni44Mi0uMDU1aDYuMjVxMjMuOTY5IDIuMDYyIDM4IDIxLjQyNmM1LjI1OCA3LjY3NiA4LjIxNSAxNi4xNTYgOC44NzUgMjUuNDV2Ni4yNXEtMi4wNjQgMjMuOTY4LTIxLjQzIDM4LTExLjUxMiA3Ljg4NS0yNS40NDUgOC44NzRoLTYuMjVxLTIzLjk3LTIuMDY0LTM4LjAwNC0yMS40M1EuOTcxIDY3LjA1Ni0uMDU0IDUzLjE4di02LjQ3M0MxLjM2MiAzMC43ODEgOC41MDMgMTguMTQ4IDIxLjM3IDguODE3IDI5LjA0NyAzLjU2MiAzNy41MjcuNjA0IDQ2LjgyMS0uMDU2IiBzdHlsZT0ic3Ryb2tlOm5vbmU7ZmlsbC1ydWxlOmV2ZW5vZGQ7ZmlsbDojZWNlY2VjO2ZpbGwtb3BhY2l0eToxIi8+PHBhdGggZD0iTTQ3LjI2NiAyLjk1N3EyMi41My0uNjUgMzcuNzc3IDE1LjczOGE0OS43IDQ5LjcgMCAwIDEgNi44NjcgMTAuMTU3cS00MS45NjQuMjIyLTgzLjkzIDAgOS43NS0xOC42MTYgMzAuMDI0LTI0LjM4N2E2MSA2MSAwIDAgMSA5LjI2Mi0xLjUwOCIgc3R5bGU9InN0cm9rZTpub25lO2ZpbGwtcnVsZTpldmVub2RkO2ZpbGw6IzE5MTkxOTtmaWxsLW9wYWNpdHk6MSIvPjxwYXRoIGQ9Ik03Ljk4IDcwLjkyNmMyNy45NzctLjAzNSA1NS45NTQgMCA4My45My4xMTNRODMuNDI2IDg3LjQ3MyA2Ni4xMyA5NC4wODZxLTE4LjgxIDYuNTQ0LTM2LjgzMi0xLjg5OC0xNC4yMDMtNy4wOS0yMS4zMTctMjEuMjYyIiBzdHlsZT0ic3Ryb2tlOm5vbmU7ZmlsbC1ydWxlOmV2ZW5vZGQ7ZmlsbDojZjlhZjAwO2ZpbGwtb3BhY2l0eToxIi8+PC9zdmc+" />
-    </a>
-</p>
+# xLeaptic × 小米 AI 眼镜
 
-# xLeaptic
+> 基于 [uiharuayako/xleaptic](https://github.com/uiharuayako/xleaptic) 的非官方 Leaptic 戒指 Android 客户端分支。
+> 本分支新增 **小米 AI 眼镜联动**、**上下文自动手势路由** 与 **戒指手势后台保活/低延迟优化**。
 
-xLeaptic 是 Leaptic 戒指的非官方 Android 客户端。它通过低功耗蓝牙读取戒指中的健康记录，保存在本机，支持离线查看和按天导出。应用界面为中文，最低支持 Android 8.0（API 26）。Windows 和 macOS 客户端可把戒指手势映射为 PowerPoint、Keynote 等应用的快捷键。
+- 原项目：[uiharuayako/xleaptic](https://github.com/uiharuayako/xleaptic)
+- 本仓库：[lloydixn/xleaptic-xiaomi-glass](https://github.com/lloydixn/xleaptic-xiaomi-glass)
+- 分支：`feat/glasses-gesture-control`
+- 许可证：Apache License 2.0
 
-本项目的戒指通信协议实现参考了 [ColorfulCSZ/leaptic-sync](https://github.com/ColorfulCSZ/leaptic-sync)。
+## 功能概览
 
-## 连接和同步
+### 原有功能
 
-1. 首次使用时，打开 **我的戒指 → 扫描附近戒指**，授予附近设备权限。列表用绿色突出上次使用的戒指、广播 Leaptic 服务的设备和名称疑似戒指的设备。其他蓝牙设备可展开查看。Android 8–11 扫描附近广播需要定位权限并打开系统定位。
-2. 点选戒指，应用会检查它的 Leaptic 命令通道。首次连上后，应用会记住戒指，并在下次打开或从后台返回时尝试重连。手动断开后，自动重连会暂停。要读取数据，选择今天、最近 3 天或最近 7 天，点 **开始同步**。
-3. 打开 **健康记录** 查看当天的心率曲线、HRV、睡眠、步数、血氧、压力和温度。点日期可切换日期，点有记录的指标可查看采样时刻和数值。跨午夜睡眠计入醒来日，睡眠时长扣除清醒分期。
+- BLE 连接 Leaptic 戒指，读取心率、HRV、睡眠、步数、血氧、压力、体温等健康记录
+- 本地 SQLite 存储，按天查看和导出
+- Health Connect、Intervals.icu 数据导出
+- 后台健康同步
+- 戒指闹钟 / 手机定时震动提醒
+- Windows / macOS 桌面手势遥控与快捷键转发（原项目自带）
 
-要把戒指交给另一台设备，在 Android 的 **我的戒指** 页面点 **断开戒指连接**，再到目标设备连接。手机会记住这次选择，即使重新打开应用，后台采集和手机定时震动也会暂停连接这枚戒指。点 **重新连接戒指** 即可恢复，已有记录、手势配置和闹钟计划都会保留。
+### 本分支新增
 
-同步会校准戒指时间。不同固件可提供的指标取决于已开启的监测项目和戒指中的历史记录。某项读取失败时，设备页显示失败项目，已解码的记录会保存。日步数优先采用 15 分钟分段之和，缺少分段时使用戒指报告的当日总数。应用按戒指地址分别保存数据，离线时也可查看历史。
+- **小米 AI 眼镜专属手势触控**（配合 XiaoLink）
+- **眼镜态 / 日常态自动切换**，无需逐项手动绑定
+- **音乐播放状态识别**，上下滑根据是否播放音乐自动切换「切歌 / 滑屏」
+- **手势保活前台服务 + 后台自动重连 + 点击窗口防深睡**
+- **BLE 高连接优先级、无障碍 IPC 精简**
+- 更详细的手势路由日志：`adb logcat -s Xleaptic`
 
-设备页的「让戒指震动」可用于查找戒指，也可以设置定时震动闹钟。
+## 手势规则
 
-### 监测项目与频率
+启用自定义手势后，xLeaptic 每次收到戒指手势都会按当前状态自动选择动作。
 
-选择一个指标后可以单独修改开关和设备支持的采样间隔。「应用到戒指」只写入该指标，再读回核对。心率和血氧使用分钟，温度设置接口使用秒（2–120）；部分固件会返回「未报告间隔」。压力使用固件报告的最小值和当前间隔，时间单位尚未确认。HRV 协议只提供启停。分段步数和睡眠由戒指自行记录。
+### 小米 AI 眼镜专属态
 
-### 手势与动作
+触发条件：手机已通过经典蓝牙连接小米 AI 眼镜，且 XiaoLink（`wtf.mahdi.glassesconnect`）眼镜会话心跳就绪。
 
-在 **我的戒指 → 手势与动作** 启用自定义手势。每枚戒指的上滑、下滑、单击、双击、三击和长按各有一个绑定。手势设置页用于预览识别结果。关闭预览或切到目标应用后，再做手势即可执行绑定的动作。停用自定义手势会尝试恢复戒指先前的触控模式。
-
-- **打开指定应用** 从已安装的应用中选择。授予跨应用控制后，可在其他应用内用戒指打开所选应用。xLeaptic 在前台时也可直接执行此动作。
-- **点按和滑屏** 支持按横向、纵向百分比点按，或固定向上、下、左、右滑。坐标从屏幕左上角起算，随当前屏幕方向换算。短视频通常向上滑到下一条，电子书的左右翻页方向以阅读器设置为准。
-- **相机快门** 选择支持 Android 拍照入口的相机应用，按实际拍摄方向填写快门按钮的屏幕坐标百分比。先在所选相机打开拍照取景界面，再做绑定手势，戒指会点按该位置。更换相机布局或拍摄方向后需重新校准。
-- 原有媒体控制、音量、手机响铃、戒指震动、同步今天及定向广播继续可选。
-
-点 **开启跨应用控制**，在 Android 的辅助功能设置中开启 **xLeaptic Service**。它使用焦点窗口的包名和窗口位置选定触控目标。手机需亮屏且解锁，键盘、系统界面或覆盖目标的弹窗会阻止触控。已授权且启用手势的戒指在切换应用或关闭 xLeaptic 界面后保持同一条蓝牙连接。断开、超出范围或应用进程被系统结束后，请打开 xLeaptic 重新连接。关闭辅助功能会停用跨应用控制。
-
-按照 Leaptic 官方 App 的使用说明，连续 5 分钟没有触控操作，戒指的智能触控会自动休眠。即使蓝牙仍然连接，也需要先双击戒指触控区唤醒，随后再做要识别的手势。
-
-### 自动手势路由与小米 AI 眼镜联动
-
-启用自定义手势后，xLeaptic 会在每次手势到来时按当前状态自动选择动作：
-
-- **眼镜态**：手机蓝牙已连接小米 AI 眼镜，且 XiaoLink（`wtf.mahdi.glassesconnect`）眼镜会话心跳就绪时，单击播放/暂停、双击拍照、三击开始录像、长按结束录像；上下滑按下方智能规则路由。
-- **日常态**：单击播放/暂停、双击点按屏幕中心、三击让手机响一声、长按相机快门（需在「手势与动作」任一行选择一次「相机快门」并校准相机应用与坐标）；上下滑按下方智能规则路由。
-- **上下滑（两种状态共用）**：音乐播放中上滑上一首、下滑下一首；音乐暂停或无音乐时上滑/下滑屏幕（息屏、锁屏或无障碍不可用时降级为上一首/下一首）。
-- 播放状态优先通过系统「通知使用权」读取媒体会话；未授权时降级为 `AudioManager.isMusicActive()` 加前台应用判断。
-
-在「手势与动作」页可查看「眼镜蓝牙 / XiaoLink 后台 / 当前方案」状态，并跳转开启辅助功能与通知使用权。眼镜联动需要手机同时安装并保持 XiaoLink 的眼镜连接服务运行，且 XiaoLink 已合入接收 `RING_GESTURE` 广播与会话心跳的补丁。
-
-相邻点击间隔在 650 毫秒内时，xLeaptic 将它们合并，每一组只执行一次。要交给自动化应用处理，可选「通知自动化应用」，输入接收方包名。广播 action 为 `io.github.xleaptic.action.RING_GESTURE`，字符串参数 `gesture` 取值为 `SWIPE_UP`、`SWIPE_DOWN`、`SINGLE_TAP`、`DOUBLE_TAP`、`TRIPLE_TAP` 或 `LONG_PRESS`。
-
-### 管理闹钟
-
-打开 **我的戒指 → 管理闹钟** 后，应用优先读取戒指的内置闹钟，依次尝试按槽位读取和整表读取。在能读到闹钟的机型上，保存后会再次读取，核对设置。两种接口都无法提供闹钟数据时，页面会显示 **手机定时 · 戒指震动**。手机可设置一次性或按星期重复的闹钟，到点由 Android 唤醒 xLeaptic，连接对应戒指并发送震动指令。手机须保持开机、蓝牙开启，戒指须在连接范围内。Android 12 及以上需要开启系统「闹钟和提醒」，通知权限用于显示未送达提醒。
-
-## 数据导出
-
-| 目的地 | 导出内容 |
+| 手势 | 动作 |
 | --- | --- |
-| Health Connect（Android 14+，系统需提供此服务） | 用户授权的心率、分段步数、血氧、睡眠及分期。使用稳定的记录 ID 更新同一记录。戒指的 HRV 按上游的 SDNN 口径保留在本地，Health Connect 的 HRV 接口使用 RMSSD。 |
-| Intervals.icu | 使用个人 API key 手动上传所选日期的日步数、HRV SDNN、睡眠时长和有采样覆盖时的睡眠平均心率。上传前显示可用字段，仅更新所选账户当日的这些字段。API key 仅用于当次请求。 |
+| 单击 | 播放 / 暂停 |
+| 双击 | 拍照（通知 XiaoLink 执行） |
+| 三击 | 开始录像（通知 XiaoLink 执行） |
+| 长按 | 结束录像（通知 XiaoLink 执行） |
+| 上滑 / 下滑 | 按下方「上下滑规则」执行 |
 
-## 后台同步
+### 日常态
 
-连接自己的戒指后，打开 **我的戒指 → 后台同步设置**。后台采集、Health Connect 和 Intervals.icu 自动导出默认关闭。开启后台采集即可在本地保存，两个导出目的地可分别开启。采集和各目的地的最近结果显示在设备页。
+触发条件：眼镜未连接，或 XiaoLink 会话未就绪。
 
-- Android 约每小时从已经确认的戒指读取历史。戒指跨应用控制已保持连接时会复用该连接，否则后台任务尝试短连接。首次补拉近两天，后续根据最近一次完成时间补拉最多七天。已读到的部分数据也会保存。应用退出、普通进程结束和设备重启后，系统仍可安排任务。省电策略、后台限制、蓝牙状态和任务配额会影响执行时间。系统设置中的强行停止会暂停任务，重新打开应用后恢复安排。
-- Health Connect 需要 Android 14 或更高版本和系统服务。首次开启可授予心率、分段步数、血氧和睡眠写入权限。撤销权限后，相应类型会保留待写入状态。两处导出独立重试，Intervals.icu 等待联网时，采集和 Health Connect 可以继续。
-- 首次开启一个目的地时，应用补送近两天的本机记录，随后发送有更新的日记录。暂停自动导出时停止提交该目的地，恢复时会处理之前待发送的记录。
-- 在后台同步设置中填写的 Intervals.icu API key 由 Android Keystore 加密保存在本机，可在同一界面更换或忘记。更换后，待发送记录会提交给新密钥所属账户。手动单日上传继续使用单独输入的一次性密钥。
+| 手势 | 动作 |
+| --- | --- |
+| 单击 | 播放 / 暂停 |
+| 双击 | 点按屏幕中心 |
+| 三击 | 让手机响一声 |
+| 长按 | 相机快门（需先校准一次相机与坐标） |
+| 上滑 / 下滑 | 按下方「上下滑规则」执行 |
 
-也可以用 **开始同步** 或戒指的「同步今天」手势主动读取，并从健康记录页面手动导出。
+### 上下滑规则（两种状态共用）
 
-## Windows 和 macOS 手势遥控
+- 音乐播放中：上滑 = 上一首，下滑 = 下一首
+- 音乐暂停 / 无音乐：上滑 = 屏幕上滑，下滑 = 屏幕下滑
+- 息屏、锁屏或无障碍不可用时，滑屏自动降级为上一首 / 下一首
 
-从 [GitHub Releases](https://github.com/uiharuayako/xleaptic/releases/latest) 下载桌面客户端。Windows x64 解压后运行 `xleaptic.exe`。macOS 14 及以上解压后将 `xLeaptic.app` 拖入「应用程序」，同一个包支持 Apple Silicon 和 Intel。Mac 版采用临时签名，尚未经过 Apple 公证；首次打开若被系统拦截，可在「系统设置 → 隐私与安全性」中确认打开。
+### 长按相机快门校准
 
-1. **戒指直连**。在电脑点 **扫描戒指**。上次连接的戒指、广播 Leaptic 服务的设备和名称匹配的设备优先显示，其余设备默认折叠。Windows 还可以用 Android「我的戒指」里的完整蓝牙地址或末四位筛选。macOS 需要蓝牙权限，列表显示此 Mac 分配的设备 UUID，可用该 UUID 再次查找。切换设备时，先在当前桌面客户端点 **断开连接**，等到显示已断开，再到目标设备连接。从手机切到电脑时，先在 Android 的 **我的戒指** 中断开，然后在电脑扫描。若官方 App 也在占用戒指，需要在该 App 中释放连接。戒指休眠时可双击触控区唤醒后再扫。
-2. **手机转发**。让 Android 保持戒指连接，在 **手势与动作** 启用自定义手势并关闭预览。电脑切到 **手机转发 → 开始接收**。在 Android 的 **我的戒指 → 转发手势到电脑** 输入电脑显示的局域网 IPv4 地址和本次 8 位配对码。按系统提示允许本地网络访问。手机切到其他应用时，需启用 Android 跨应用控制。结束时在 Android 点 **停止转发，恢复手机动作**，电脑点 **停止接收**。
-3. **控制放映**。两种连接共用六个手势绑定。默认上滑为上一页（`PageUp`），下滑为下一页（`PageDown`）。每个手势可单独设置按键或组合键，留空即停用。Windows 可填 `Ctrl+Shift+A`，Mac 可填 `Cmd+Shift+A`。点 **保存快捷键**，把放映窗口切到前台。Mac 需在「系统设置 → 隐私与安全性 → 辅助功能」中允许 xLeaptic 发送按键。若戒指闲置后没有响应，先双击触控区唤醒。
+日常态长按要触发快门，需要先在「手势与动作」中任选一行选择一次「相机快门」并校准：
 
-如果 Windows 提示系统仍连着戒指，可点 **释放 Windows 输入连接**，按提示确认管理员权限，并在 45 秒内从手机或 Mac 连接。这个操作只临时暂停所选戒指的 Windows HID 输入，配对记录会保留。到时会自动恢复，也可以在客户端提前恢复。
+1. 打开 xLeaptic →「手势与动作」
+2. 任意一行点进去 → 选择「相机快门」
+3. 选择相机应用，填写快门坐标（屏幕百分比）
+4. 保存后，相机 App 在前台且屏幕亮屏解锁时，长按即可点按该快门位置
 
-快捷键保存在 Windows 的 `%LOCALAPPDATA%\xLeaptic\Windows\shortcuts.txt` 或 macOS 的 `~/Library/Application Support/xLeaptic/shortcuts.txt`。手机转发以明文传输配对码和手势，只适合可信局域网。每次开始接收会生成新码。连接失败时请确认手机和电脑在同一网络，并允许桌面客户端在本地网络接收 TCP 48190 连接。
+## 安装与配置
 
-桌面客户端启动后会显示托盘图标（macOS 在菜单栏右侧）。关闭主窗口只会隐藏界面，手势接收和快捷键继续运行。单击图标可恢复窗口；右键图标并选择「退出 xLeaptic」才会结束程序。退出前会停止手势接收、断开戒指，并完成 Windows 输入连接恢复。
+### 环境要求
 
-Windows 可运行 `xleaptic.exe --start-hidden`，让程序启动时直接驻留托盘而不显示主窗口；不带这个参数启动仍会显示主窗口。需要登录 Windows 后自动驻留时，可按 `Win+R`，输入 `shell:startup`，在打开的启动文件夹中创建目标为 `"C:\Path\To\xleaptic.exe" --start-hidden` 的快捷方式。
+- Android 8.0（API 26）及以上，支持 BLE 的手机
+- 小米 AI 眼镜 + 配套修改版 XiaoLink（含 `RingGestureReceiver` 接收手势广播与 `SESSION_STATE` 心跳）
+- 不需要 root；root 仅可用于后续扩展系统级守护
+
+### 1. 安装 APK
+
+使用 Release 中的 APK，或按下文「构建」自行编译：
+
+```powershell
+adb install -r app\build\outputs\apk\debug\app-debug.apk
+```
+
+### 2. 连接戒指
+
+1. 打开 xLeaptic →「我的戒指」→「扫描附近戒指」
+2. 授予附近设备 / 蓝牙权限，选择 Leaptic 戒指连接
+3. 连接成功后保持 xLeaptic 后台运行
+
+### 3. 开启手势
+
+1. 进入「我的戒指」→「手势与动作」
+2. 点「启用自定义手势」
+3. 开启系统无障碍服务：**xLeaptic Service**
+4. 开启通知使用权：**xLeaptic 媒体识别**（用于准确判断音乐播放状态）
+5. 将 xLeaptic 的省电策略设为「无限制」，允许后台运行
+6. 在页面顶部确认状态：`眼镜蓝牙`、`XiaoLink 后台`、`当前方案`
+
+> 启用自定义手势后，本分支的自动路由会接管全部六种手势；原有逐手势绑定只在需要对特定手势单独覆盖时才需要配置。
+
+### 4. 与 XiaoLink 配合
+
+1. 手机上安装**修改版 XiaoLink**（包名 `wtf.mahdi.glassesconnect`），并在 XiaoLink 中连接眼镜
+2. XiaoLink 保持后台常驻，xLeaptic 会接收其会话心跳
+3. 当 xLeaptic 显示「眼镜蓝牙：已连接 / XiaoLink 后台：运行中（会话就绪）」时，即进入**眼镜专属态**
+
+重要：
+
+- 官方「小米眼镜」App 与 XiaoLink 都使用眼镜的经典蓝牙控制会话，**不能同时保持连接**；使用 XiaoLink 时请强行停止或禁用官方 App
+- 眼镜重置后，先在官方 App 中解绑并重新走一次添加流程，再切回 XiaoLink，避免经典蓝牙连接反复断开
+- XiaoLink 广播契约：
+  - 手势 action：`io.github.xleaptic.action.RING_GESTURE`（兼容 `yet.another.xleaptic.action.RING_GESTURE`）
+  - extra：`gesture` = `SINGLE_TAP` / `DOUBLE_TAP` / `TRIPLE_TAP` / `LONG_PRESS` / `SWIPE_UP` / `SWIPE_DOWN`
+  - 会话心跳 action：`wtf.mahdi.glassesconnect.action.SESSION_STATE`
+  - extras：`ready`（boolean）、`address`（string）
+
+## 手势延迟与保活说明
+
+本分支针对以下现象做了优化：
+
+| 旧问题 | 原因 | 本分支处理 |
+| --- | --- | --- |
+| 后台手势无反应，过一会才恢复 | `RingSession` 仅在主界面 `onStart` 时重连 BLE，后台断连后停在 `IDLE` | 新增 `GestureKeepAliveService` 前台服务 + 后台自动重连（1.5s / 3s / 6s / 12s / 30s 退避） |
+| 息屏后单击延迟很久才执行 | 650ms 点击归组窗口使用 `Handler.postDelayed` + `uptimeMillis`，深睡时定时器暂停 | 改用 `elapsedRealtime`，点击窗口内持有短 `PARTIAL_WAKE_LOCK` |
+| 后台进程被系统冻结 | 无前台服务保护 | `specialUse` 前台服务 + 低优先级静默常驻通知 |
+| BLE 通知延迟 | 默认连接间隔较慢 | 连接后请求 `CONNECTION_PRIORITY_HIGH` |
+| 每次手势多一次无障碍 IPC | `currentPackage()` 总在主线程调用 `getRootInActiveWindow()` | 已授予通知使用权时跳过该 IPC |
+
+说明：
+
+- 单击/双击仍有约 650ms 的连击归组等待，这是为了稳定识别双击和三击；三击在第 3 下时立即触发
+- Leaptic 戒指连续约 5 分钟无触控会进入智能触控休眠，**先双击戒指触控区唤醒，再做手势**
+- 后台保活服务仅在手势开启且戒指连接/重连期间运行，关闭手势或手动断开后自动停止
+
+## 权限说明
+
+| 权限 / 服务 | 用途 |
+| --- | --- |
+| 蓝牙扫描 / 连接 | 连接 Leaptic 戒指 |
+| 无障碍服务（xLeaptic Service） | 点按屏幕、滑屏、相机快门、判断前台应用 |
+| 通知使用权（xLeaptic 媒体识别） | 读取系统媒体会话，准确判断音乐是否播放 |
+| 通知权限 | 显示手势保活前台服务通知 |
+| 精确闹钟 | 戒指闹钟 / 手机定时震动提醒（原有功能） |
+| 前台服务 | 保持后台手势 BLE 连接与重连 |
+
+应用不包含统计或遥测；手势广播仅发送给指定的 XiaoLink 包名。
+
+## 代码结构
+
+```text
+app/src/main/java/io/github/xleaptic/
+├─ ContextRouter.java          # 眼镜态 / 日常态自动手势路由
+├─ GlassesMode.java            # 眼镜蓝牙状态 + XiaoLink 心跳检测
+├─ MediaState.java             # 媒体会话 / 音乐播放状态识别
+├─ MediaListenerService.java   # 通知使用权监听服务
+├─ GestureKeepAliveService.java# 手势保活前台服务
+├─ RingSession.java            # 戒指会话、后台重连、手势分发
+├─ RingControlService.java     # 无障碍服务：点按 / 滑屏 / 相机快门
+├─ GestureActions.java         # 手势动作执行与媒体键
+├─ GesturePanel.java           # 手势与动作界面
+├─ ble/RingClient.java         # BLE 命令队列与按键事件解析
+├─ ble/GattLink.java           # GATT 连接与通知订阅
+└─ protocol/RingTouch.java     # 戒指按键帧解析与连击归组
+```
 
 ## 构建
 
-### Android
+要求：
 
-使用 JDK 17、Android SDK Platform 37.0 和 Build Tools 36.0.0。在 Android Studio 中打开项目根目录，或先设置 `ANDROID_HOME` 后从 PowerShell 运行以下命令。
-
-```powershell
-.\gradlew.bat :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
-```
-
-APK 输出到 `app/build/outputs/apk/debug/app-debug.apk`。可直接安装到手机，或在启用 USB 调试后执行以下命令。
+- JDK 17
+- Android SDK Platform 37.0
+- Android Build Tools 36.0.0
 
 ```powershell
-adb install -r app/build/outputs/apk/debug/app-debug.apk
+.\gradlew.bat :app:assembleDebug :app:testDebugUnitTest
 ```
 
-`app/src/main/java/io/github/xleaptic/protocol` 包含命令编码、分页应答和历史数据解码。`ble` 包含 GATT 连接和串行命令队列。应用层使用 SQLite 按戒指、指标和采样时刻合并数据。
+APK 输出：
 
-### Windows 和 macOS
-
-两个桌面平台共用 Rust 和 [Native Shell](https://nsh.dev/)。安装 Rust 1.100.1。Windows x64 还需要 Visual Studio C++ 构建工具及 Windows SDK，Mac 需要 Xcode Command Line Tools。在仓库根目录执行：
-
-```sh
-cargo +1.100.1 test --locked --manifest-path desktop/Cargo.toml
-cargo +1.100.1 build --release --locked --manifest-path desktop/Cargo.toml
+```text
+app/build/outputs/apk/debug/app-debug.apk
 ```
 
-Windows 可直接运行 `desktop/target/release/xleaptic.exe`。在 Mac 上把 arm64 和 x86_64 两份可执行文件作为参数传给 `bash desktop/package-macos.sh <版本> <arm64 文件> <x86_64 文件> <输出目录>`，可生成带图标和权限说明的通用应用压缩包。
+单元测试：
 
-## 自动发布
+```powershell
+.\gradlew.bat :app:testDebugUnitTest
+```
 
-GitHub Actions 在拉取请求和每次推送到 `main` 时测试并构建 Android、Windows x64、macOS。macOS 在 Apple Silicon 和 Intel 上分别测试，合并为通用应用后再验证签名并启动。
+## 调试
 
-发布时同步提高 `app/build.gradle` 的 `versionName` 和 `desktop/Cargo.toml` 的包版本，递增 Android 的 `versionCode` 并更新 `desktop/Cargo.lock`。推送到 `main` 后，所有平台构建成功才会创建 `vX.Y.Z` 标签，并在同一条 [GitHub Release](https://github.com/uiharuayako/xleaptic/releases) 中提供正式签名 APK、Windows 便携 ZIP 和 macOS 通用 ZIP。
+查看手势事件与路由日志：
 
-首次启用时，在仓库的 **Settings → Secrets and variables → Actions** 中配置 `ANDROID_KEYSTORE_BASE64`（单个私钥的 PKCS#12 签名库文件的 Base64 内容）和 `ANDROID_KEYSTORE_PASSWORD`（签名库与私钥共用的密码）。后续版本沿用同一签名，已安装正式版的用户即可覆盖升级。
+```powershell
+adb logcat -s Xleaptic
+```
 
-## 移植参考与验证
+关键日志：
 
-协议依据 ColorfulCSZ 的 iOS 客户端所描述的服务 UUID、命令字段和健康记录格式独立实现。所查版本没有随仓库提供许可证，本项目的 Android 源码、界面和图标独立编写。[上游参考提交](https://github.com/ColorfulCSZ/leaptic-sync/tree/a0ccb186bc1536e138dbe5eadd77a7161bcf2cfb)
+- `ring button event=...`：戒指原始按键事件（1 下滑、2 上滑、3 点击、4 长按）
+- `ring gesture ...`：归组后的手势
+- `route mode=... music=... fg=... notify=...`：当前路由方案与媒体状态
+- `schedule ring reconnect ...` / `background ring reconnect`：后台重连
 
-JVM 测试覆盖命令与分包、校验、时间归属、闹钟、手势识别、监测设置及日汇总。在 Android API 37 模拟器上，虚拟 BLE 外设经两条 GATT 通道提供了 7 类指标、共 9 条合成样本。再次同步和重启应用后，数据库均为 9 条。系统 Health Connect 接受了心率、步数、血氧和睡眠共 4 条记录。
+## 已知限制
 
-0.1.1 在一部 Android 17 真机上验证了与官方 App 同时连接。xLeaptic 能发现同一枚 Leaptic 戒指、建立 GATT 会话并读取电量。一次当日同步已保存心率、HRV、步数、血氧和温度记录。Intervals.icu 使用官方增量 wellness 上传方式，当前验证到上传前预览。[Intervals.icu 接口说明](https://forum.intervals.icu/t/intervals-icu-api-integration-cookbook/80090)
+- 眼镜联动需要配套修改版 XiaoLink，原版 XiaoLink 不含手势接收器与心跳
+- 官方小米眼镜 App 与 XiaoLink 不能同时占用眼镜控制会话
+- 屏幕点按 / 滑屏 / 相机快门依赖无障碍服务，且要求屏幕亮屏解锁；锁屏或息屏时上下滑会降级为媒体切歌
+- 相机快门坐标需按实际相机界面校准，更换相机或横竖屏后可能需要重新校准
+- XiaoLink 依赖眼镜蓝牙保持连接；眼镜重启或系统蓝牙异常后需重新建立连接
+- 桌面客户端（Windows / macOS）保持上游原样，本分支的手势路由与保活优化仅针对 Android
 
-0.2.0 在同一枚戒指上识别了真实三击。独立调整并恢复心率、血氧和压力间隔后，其他项目的回读值均保持原值。
+## 致谢与许可
 
-在 Leaptic Ring-5903（官方 App 显示固件为 `RT08LR_1.00.09_260730`）上，`0x3C` 能力回包中的 `supportAlarm` 位为 0。读取 8 个闹钟槽位均返回错误 `0xEE`。通过 `0x2C` 写入测试闹钟前后，整表读取都返回 `BC 2C 01 00 BF 40 00`，其载荷只有一个 `00`。协议中可编辑的空表载荷为 `01 00`。这次内置闹钟到点未震动，手机后台定时发送的震动已在同一枚戒指上验证。
+- 上游项目：[uiharuayako/xleaptic](https://github.com/uiharuayako/xleaptic)
+- 协议参考：[ColorfulCSZ/leaptic-sync](https://github.com/ColorfulCSZ/leaptic-sync)
+- 相关原型：[Shimizu233/Yet-Another-Xleaptic](https://github.com/Shimizu233/Yet-Another-Xleaptic)
 
-若曾通过官方 Android App 给 RT08LR 升级，旧手机可能保留主控固件 `.bin`。官方 App 2.1.0 的下载目录可用 `adb shell ls -l /sdcard/Android/data/com.photonleap.leaptic/files/Download/FirmwareDownload/` 查看。保留原文件名和戒指型号有助于确认镜像适用范围。App 1.9.0 和 2.1.0 内置的 `RT08LR_TP_FILE_0x72E7_260729_01` 都是触控资源。
-
-## 许可证
-
-xLeaptic 采用 [Apache License 2.0](LICENSE)。
+本项目遵循 Apache License 2.0，详见 [LICENSE](LICENSE)。
