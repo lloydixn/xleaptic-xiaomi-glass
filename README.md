@@ -4,7 +4,7 @@
 > 本分支新增 **小米 AI 眼镜联动**、**上下文自动手势路由** 与 **戒指手势后台保活/低延迟优化**。
 
 - 作者：**lloydixn**
-- 当前版本：**0.2.1**（Android `versionCode 211`）
+- 当前版本：**0.2.2**（Android `versionCode 212`）
 - 基于上游版本：xLeaptic 0.3.1
 - 应用名称：**xLeaptic 眼镜版**（包名保持 `io.github.xleaptic`，兼容 XiaoLink 与无障碍服务）
 - 原项目：[uiharuayako/xleaptic](https://github.com/uiharuayako/xleaptic)
@@ -30,6 +30,10 @@
 - **音乐播放状态识别**，上下滑根据是否播放音乐自动切换「切歌 / 滑屏」
 - **手势保活前台服务 + 后台自动重连 + 点击窗口防深睡**
 - **BLE 高连接优先级、无障碍 IPC 精简**
+- **隐藏最近任务卡片 + 1×1 透明无障碍悬浮窗防冻结**
+- **亮屏 / 解锁 / 蓝牙恢复 / 任务被划掉时立即重连，重连退避上限 10 秒**
+- **可选 Root 守护（Magisk / KernelSU `service.d`），进程掉线或 90 秒无心跳时自动恢复无障碍与通知使用权**
+- 通知使用权失效时媒体状态混合兜底：媒体会话缺失但音频仍播放时可懒查前台包名，避免短视频声音误判为音乐
 - 更详细的手势路由日志：`adb logcat -s Xleaptic`
 
 ## 手势规则
@@ -81,7 +85,7 @@
 
 - Android 8.0（API 26）及以上，支持 BLE 的手机
 - 小米 AI 眼镜 + 配套修改版 XiaoLink（含 `RingGestureReceiver` 接收手势广播与 `SESSION_STATE` 心跳）
-- 不需要 root；root 仅可用于后续扩展系统级守护
+- 不需要 root 即可使用全部手势功能；root 仅用于可选的「Root 守护」，防止系统或手动清理后丢失无障碍/后台任务
 
 ### 1. 安装 APK
 
@@ -130,9 +134,12 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 
 | 旧问题 | 原因 | 本分支处理 |
 | --- | --- | --- |
-| 后台手势无反应，过一会才恢复 | `RingSession` 仅在主界面 `onStart` 时重连 BLE，后台断连后停在 `IDLE` | 新增 `GestureKeepAliveService` 前台服务 + 后台自动重连（1.5s / 3s / 6s / 12s / 30s 退避） |
+| 后台手势无反应，过一会才恢复 | `RingSession` 仅在主界面 `onStart` 时重连 BLE，后台断连后停在 `IDLE`，且最大 30 秒退避 | 新增 `GestureKeepAliveService` 前台服务 + 后台自动重连（1.5s / 3s / 6s / 10s 退避）；亮屏、解锁、蓝牙恢复或任务被划掉时立即重连 |
 | 息屏后单击延迟很久才执行 | 650ms 点击归组窗口使用 `Handler.postDelayed` + `uptimeMillis`，深睡时定时器暂停 | 改用 `elapsedRealtime`，点击窗口内持有短 `PARTIAL_WAKE_LOCK` |
-| 后台进程被系统冻结 | 无前台服务保护 | `specialUse` 前台服务 + 低优先级静默常驻通知 |
+| 后台进程被系统冻结 | 无前台服务保护 | `specialUse` 前台服务 + 低优先级静默常驻通知 + 1×1 透明 `TYPE_ACCESSIBILITY_OVERLAY` 悬浮窗（GKD 同款思路） |
+| 手动划掉后台任务后服务丢失 | 应用出现在最近任务中，可能被随手划掉 | 主界面 `excludeFromRecents=true` 隐藏最近任务卡片；`GestureKeepAliveService` 设置 `stopWithTask=false` + `START_STICKY`，`onTaskRemoved` 时保持服务并触发重连 |
+| 进程被系统彻底杀掉 | 无障碍服务被关闭后无人恢复 | 可选 Root 守护脚本：每 30 秒仅检查 `pidof` 与心跳文件，异常时才写回无障碍/通知使用权并尝试拉起前台服务 |
+| 通知使用权已授权但媒体会话为空/过期 | `classify(activeSessions)` 返回 NONE，实际音频仍在播放 | `MediaState.resolve()` 混合兜底：先懒查前台包名，非短视频/信息流时按播放中处理 |
 | BLE 通知延迟 | 默认连接间隔较慢 | 连接后请求 `CONNECTION_PRIORITY_HIGH` |
 | 每次手势多一次无障碍 IPC | `currentPackage()` 总在主线程调用 `getRootInActiveWindow()` | 已授予通知使用权时跳过该 IPC |
 
@@ -141,6 +148,20 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 - 单击/双击仍有约 650ms 的连击归组等待，这是为了稳定识别双击和三击；三击在第 3 下时立即触发
 - Leaptic 戒指连续约 5 分钟无触控会进入智能触控休眠，**先双击戒指触控区唤醒，再做手势**
 - 后台保活服务仅在手势开启且戒指连接/重连期间运行，关闭手势或手动断开后自动停止
+- **最近任务卡片默认隐藏**：主界面不会出现在最近任务列表中，可通过桌面图标或常驻通知重新打开
+- **通知使用权不需要 App 后台常驻**：系统按需绑定 `MediaListenerService`，权限本身在进程重启后仍有效；真正需要常驻的是承载戒指 BLE 与手势处理的无障碍/前台服务进程
+- **Root 守护为可选功能**：在「手势与动作」页点击「安装 Root 守护」后，应用会请求 root 并把极简 shell 守护写入 `/data/adb/service.d/xleaptic_guard.sh`；守护进程常态只睡眠与检查 `pidof`/心跳文件（约 2–4MB 内存、CPU 几乎为 0），仅在进程掉线或超过 90 秒无心跳时才恢复无障碍、通知使用权并尝试拉起前台服务。不使用时可点击同一按钮卸载；开启期间若手动关闭无障碍，守护会自动写回，这是预期行为
+
+## 隐藏后台卡片、保活与 Root 守护
+
+| 机制 | 作用 | 代价 / 说明 |
+| --- | --- | --- |
+| `excludeFromRecents=true` | 不在最近任务中显示卡片，避免被手动划掉 | 需要从桌面图标或通知重新打开；不影响服务运行 |
+| 无障碍服务 + 1×1 透明悬浮窗 | 让进程拥有可见窗口，降低 HyperOS 息屏冻结概率 | 零额外权限；随无障碍服务连接/断开自动添加/移除 |
+| `specialUse` 前台服务 | 低优先级常驻通知 + `START_STICKY` + `stopWithTask=false` | 常驻一条静默通知；手势关闭后自动停止 |
+| 亮屏/解锁/蓝牙恢复立即重连 | 消除长时间休眠后 30 秒重连真空期 | 重连退避缩短到最大 10 秒 |
+| 可选 Root 守护 | 进程被强杀或无障碍被关闭后自动恢复 | 需 root；每 30 秒一次极轻量检查，异常时才调用系统 `settings`/`am` |
+| 通知使用权 | 读取媒体会话的播放状态 | 不需要单独的后台常驻；它是权限而非保活手段 |
 
 ## 权限说明
 
@@ -152,6 +173,7 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 | 通知权限 | 显示手势保活前台服务通知 |
 | 精确闹钟 | 戒指闹钟 / 手机定时震动提醒（原有功能） |
 | 前台服务 | 保持后台手势 BLE 连接与重连 |
+| Root（可选） | 仅在启用「Root 守护」时使用，安装/卸载 `/data/adb/service.d/xleaptic_guard.sh` |
 
 应用不包含统计或遥测；手势广播仅发送给指定的 XiaoLink 包名。
 
@@ -163,9 +185,10 @@ app/src/main/java/io/github/xleaptic/
 ├─ GlassesMode.java            # 眼镜蓝牙状态 + XiaoLink 心跳检测
 ├─ MediaState.java             # 媒体会话 / 音乐播放状态识别
 ├─ MediaListenerService.java   # 通知使用权监听服务
-├─ GestureKeepAliveService.java# 手势保活前台服务
+├─ GestureKeepAliveService.java# 手势保活前台服务、亮屏/解锁重连、Root 守护心跳
+├─ RootGuard.java              # 可选 Root 守护脚本安装/卸载与状态管理
 ├─ RingSession.java            # 戒指会话、后台重连、手势分发
-├─ RingControlService.java     # 无障碍服务：点按 / 滑屏 / 相机快门
+├─ RingControlService.java     # 无障碍服务：1×1 透明悬浮窗、点按 / 滑屏 / 相机快门
 ├─ GestureActions.java         # 手势动作执行与媒体键
 ├─ GesturePanel.java           # 手势与动作界面
 ├─ ble/RingClient.java         # BLE 命令队列与按键事件解析
@@ -220,6 +243,8 @@ adb logcat -s Xleaptic
 - 相机快门坐标需按实际相机界面校准，更换相机或横竖屏后可能需要重新校准
 - XiaoLink 依赖眼镜蓝牙保持连接；眼镜重启或系统蓝牙异常后需重新建立连接
 - 桌面客户端（Windows / macOS）保持上游原样，本分支的手势路由与保活优化仅针对 Android
+- 隐藏最近任务卡片后，无法通过最近任务切换回应用；请使用桌面图标或常驻通知打开
+- 启用 Root 守护后，手动关闭无障碍服务会被自动写回；如需彻底关闭，请先在「手势与动作」页卸载 Root 守护
 
 ## 致谢与许可
 

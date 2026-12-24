@@ -2,6 +2,7 @@ package io.github.xleaptic;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
@@ -34,7 +35,7 @@ final class GesturePanel {
     private final Ui ui;
     private AlertDialog panel, editor;
     private TextView stateText, preview, glassesStatus;
-    private Button modeButton, permissionButton, listenerButton;
+    private Button modeButton, permissionButton, listenerButton, rootGuardButton;
     private LinearLayout rows;
     private String editing;
     private Integer observed;
@@ -62,6 +63,7 @@ final class GesturePanel {
         }
         glassesStatus = null;
         listenerButton = null;
+        rootGuardButton = null;
     }
 
     private void stopGlassesListener() {
@@ -116,7 +118,16 @@ final class GesturePanel {
                 () -> activity.startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)));
         form.addView(listenerButton);
         updatePermission();
-        form.addView(ui.text("通知使用权仅用于读取当前音乐/视频会话的播放状态；未授权时降级为系统音频状态与前台应用判断。",
+        form.addView(ui.text("通知使用权仅用于读取当前音乐/视频会话的播放状态；未授权时降级为系统音频状态与前台应用判断。"
+                + "系统会按需绑定通知监听服务，不需要额外后台常驻。",
+                14, Ui.MUTED, false));
+        ui.gap(form, 8);
+        rootGuardButton = ui.button("", false, this::toggleRootGuard);
+        form.addView(rootGuardButton);
+        updatePermission();
+        form.addView(ui.text("Root 守护（可选）：每 30 秒仅用 pidof/心跳文件检查一次，几乎不占 CPU 和内存；"
+                + "仅在 xLeaptic 进程掉线或超过 90 秒无心跳时，自动恢复无障碍与通知使用权。"
+                + "开启后会常驻并可能在系统关闭无障碍时自动写回，不使用时可在此卸载。",
                 14, Ui.MUTED, false));
         GlassesMode.get(activity).addListener(glassesListener);
         glassesListening = true;
@@ -161,6 +172,31 @@ final class GesturePanel {
                 ? "跨应用控制已开启 · 系统设置" : "开启跨应用控制");
         if (listenerButton != null) listenerButton.setText(MediaState.get(activity).hasNotificationAccess()
                 ? "通知使用权已开启 · 系统设置" : "开启通知使用权（识别音乐播放）");
+        if (rootGuardButton != null) rootGuardButton.setText(RootGuard.isEnabled(activity)
+                ? "Root 守护已开启 · 点击卸载" : "安装 Root 守护（需 root，可选）");
+    }
+
+    private void toggleRootGuard() {
+        if (rootGuardButton == null) return;
+        rootGuardButton.setEnabled(false);
+        final boolean enable = !RootGuard.isEnabled(activity);
+        final Context app = activity.getApplicationContext();
+        new Thread(() -> {
+            String message;
+            try {
+                message = RootGuard.setEnabled(app, enable);
+            } catch (Exception e) {
+                message = "Root 守护操作失败：" + e.getMessage();
+            }
+            final String result = message;
+            activity.runOnUiThread(() -> {
+                if (rootGuardButton != null) {
+                    rootGuardButton.setEnabled(true);
+                    updatePermission();
+                }
+                toast(result);
+            });
+        }, "xleaptic-root-guard").start();
     }
 
     private void updateMode() {

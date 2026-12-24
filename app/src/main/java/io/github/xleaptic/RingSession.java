@@ -44,7 +44,7 @@ final class RingSession implements RingClient.Listener {
     private boolean forwardToPc;
     private String relayStatus = "局域网转发已关闭";
     private RingClient.Listener backgroundReader;
-    private static final long[] RECONNECT_DELAYS_MS = { 1500, 3000, 6000, 12000, 30000 };
+    private static final long[] RECONNECT_DELAYS_MS = { 1500, 3000, 6000, 10000 };
     private int reconnectAttempt;
     private final Runnable reconnectTask = this::reconnectFromBackground;
 
@@ -119,6 +119,15 @@ final class RingSession implements RingClient.Listener {
         connectingName = devices.getString("name", address);
         Log.i("Xleaptic", "background ring reconnect");
         client.connect(address);
+    }
+
+    /** 亮屏/解锁/蓝牙恢复或任务被划掉时，立即结束当前重连等待。 */
+    void kickReconnect(String reason) {
+        if (!shouldKeepGestureAlive() || changingMode || state != RingClient.State.IDLE) return;
+        cancelGestureReconnect();
+        reconnectAttempt = 0;
+        Log.i("Xleaptic", "kick ring reconnect: " + reason);
+        scheduleGestureReconnect(0);
     }
 
     boolean canControlOtherApps() { return control != null; }
@@ -254,8 +263,19 @@ final class RingSession implements RingClient.Listener {
             return;
         }
         boolean notificationAccess = mediaState.hasNotificationAccess();
-        String foregroundPackage = control != null && !notificationAccess ? control.currentPackage() : null;
+        boolean canQueryForeground = control != null;
+        String foregroundPackage = canQueryForeground && !notificationAccess ? control.currentPackage() : null;
         boolean musicPlaying = mediaState.musicPlaying(foregroundPackage);
+        if (!musicPlaying && notificationAccess && canQueryForeground && mediaState.audioActive()
+                && foregroundPackage == null) {
+            // 通知使用权已授权但 MediaSession 列表为空/过期，且系统音频仍在播放时，
+            // 懒查询一次前台包名，避免把短视频声音误判为音乐，同时修复长时间休眠后切歌失效。
+            String current = control.currentPackage();
+            if (current != null) {
+                foregroundPackage = current;
+                musicPlaying = mediaState.musicPlaying(current);
+            }
+        }
         ContextRouter.Mode mode = ContextRouter.mode(glassesMode, musicPlaying);
         android.util.Log.i("Xleaptic", "route mode=" + mode + " music=" + musicPlaying + " fg=" + foregroundPackage
                 + " notify=" + notificationAccess);

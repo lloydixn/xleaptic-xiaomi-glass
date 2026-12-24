@@ -143,12 +143,26 @@ final class MediaState {
         }
     }
 
+    /** 有通知使用权但媒体会话缺失/过期时的判定；foregroundPackage 为空表示需要调用方再补查一次。 */
+    static Kind resolve(boolean notificationAccess, boolean audioActive, Kind sessionKind, String foregroundPackage) {
+        if (!notificationAccess) return fallback(audioActive, foregroundPackage);
+        if (sessionKind == Kind.PLAYING || sessionKind == Kind.PAUSED) return sessionKind;
+        if (!audioActive) return Kind.NONE;
+        if (foregroundPackage == null) return Kind.NONE;
+        return isFeedPackage(foregroundPackage) ? Kind.NONE : Kind.PLAYING;
+    }
+
+    boolean audioActive() {
+        return audio != null && audio.isMusicActive();
+    }
+
     Kind musicKind(String foregroundPackage) {
+        boolean audioActive = audioActive();
         if (hasNotificationAccess()) {
             List<Session> list = activeSessions();
-            if (list != null) return classify(list);
+            if (list != null) return resolve(true, audioActive, classify(list), foregroundPackage);
         }
-        return fallback(audio != null && audio.isMusicActive(), foregroundPackage);
+        return fallback(audioActive, foregroundPackage);
     }
 
     boolean musicPlaying(String foregroundPackage) {

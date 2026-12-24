@@ -36,6 +36,22 @@ public class MediaStateTest {
         assertEquals(MediaState.Kind.NONE, MediaState.classify(Collections.emptyList()));
     }
 
+    @Test public void staleSessionsFallBackToAudioOnlyAfterForegroundCheck() {
+        // 有通知使用权、会话列表里没有音乐会话但系统音频仍在播放：不能直接判为播放，
+        // 先要求补查前台包名，避免把短视频声音当作音乐。
+        assertEquals(MediaState.Kind.NONE, MediaState.resolve(true, true, MediaState.Kind.NONE, null));
+        assertEquals(MediaState.Kind.NONE, MediaState.resolve(true, true, MediaState.Kind.NONE, "com.ss.android.ugc.aweme"));
+        assertEquals(MediaState.Kind.PLAYING, MediaState.resolve(true, true, MediaState.Kind.NONE, "com.netease.cloudmusic"));
+        assertEquals(MediaState.Kind.PLAYING, MediaState.resolve(true, true, MediaState.Kind.NONE, "com.miui.home"));
+        assertEquals(MediaState.Kind.NONE, MediaState.resolve(true, false, MediaState.Kind.NONE, "com.netease.cloudmusic"));
+        // 明确的暂停/播放会话保持原有精确结果。
+        assertEquals(MediaState.Kind.PAUSED, MediaState.resolve(true, true, MediaState.Kind.PAUSED, "com.netease.cloudmusic"));
+        assertEquals(MediaState.Kind.PLAYING, MediaState.resolve(true, false, MediaState.Kind.PLAYING, null));
+        // 没有通知使用权时保持既有 fallback 行为。
+        assertEquals(MediaState.Kind.PLAYING, MediaState.resolve(false, true, MediaState.Kind.NONE, null));
+        assertEquals(MediaState.Kind.NONE, MediaState.resolve(false, true, MediaState.Kind.PLAYING, "com.ss.android.ugc.aweme"));
+    }
+
     @Test public void fallbackDoesNotTreatShortVideoAudioAsMusic() {
         assertEquals(MediaState.Kind.NONE, MediaState.fallback(false, "com.ss.android.ugc.aweme"));
         assertEquals(MediaState.Kind.NONE, MediaState.fallback(true, "com.ss.android.ugc.aweme"));

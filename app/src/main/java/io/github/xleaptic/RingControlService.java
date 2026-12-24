@@ -3,14 +3,22 @@ package io.github.xleaptic;
 import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.GestureDescription;
 import android.app.KeyguardManager;
+import android.content.Context;
 import android.content.Intent;
 import android.graphics.Path;
+import android.graphics.PixelFormat;
 import android.graphics.Point;
 import android.graphics.Rect;
 import android.hardware.display.DisplayManager;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.PowerManager;
+import android.util.Log;
 import android.view.Display;
+import android.view.Gravity;
+import android.view.View;
+import android.view.WindowManager;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
@@ -21,20 +29,73 @@ import java.util.List;
 import io.github.xleaptic.GestureActions.Action;
 
 public final class RingControlService extends AccessibilityService {
+    private static final String TAG = "Xleaptic";
+    private static final long[] OVERLAY_RETRY_MS = { 250L, 750L, 1500L };
     private RingSession session;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private View keepAliveOverlay;
+    private int overlayAttempt;
 
     @Override protected void onServiceConnected() {
         if (Build.VERSION.SDK_INT >= 33) setCacheEnabled(false);
         session = RingSession.get(this);
         session.attach(this);
+        // GKD 同款 1x1 透明无障碍悬浮窗：给进程一个可见窗口，降低 HyperOS 息屏冻结/清理概率。
+        attachKeepAliveOverlay();
+    }
+
+    private void attachKeepAliveOverlay() {
+        if (keepAliveOverlay != null) return;
+        WindowManager wm = getSystemService(WindowManager.class);
+        if (wm == null) return;
+        View view = new View(this);
+        WindowManager.LayoutParams params = new WindowManager.LayoutParams(
+                1, 1,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                        | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                PixelFormat.TRANSLUCENT);
+        params.gravity = Gravity.TOP | Gravity.START;
+        params.alpha = 0f;
+        try {
+            wm.addView(view, params);
+            keepAliveOverlay = view;
+            overlayAttempt = 0;
+            Log.i(TAG, "accessibility keepalive overlay attached");
+        } catch (RuntimeException e) {
+            Log.w(TAG, "accessibility keepalive overlay attach failed", e);
+            if (overlayAttempt < OVERLAY_RETRY_MS.length) {
+                long delay = OVERLAY_RETRY_MS[overlayAttempt++];
+                main.postDelayed(() -> {
+                    if (session != null) attachKeepAliveOverlay();
+                }, delay);
+            }
+        }
+    }
+
+    private void removeKeepAliveOverlay() {
+        main.removeCallbacksAndMessages(null);
+        if (keepAliveOverlay == null) return;
+        View view = keepAliveOverlay;
+        keepAliveOverlay = null;
+        try {
+            WindowManager wm = getSystemService(WindowManager.class);
+            if (wm != null) wm.removeViewImmediate(view);
+        } catch (RuntimeException e) {
+            Log.w(TAG, "accessibility keepalive overlay remove failed", e);
+        }
     }
 
     @Override public boolean onUnbind(Intent intent) {
+        removeKeepAliveOverlay();
         if (session != null) session.detach(this);
         return super.onUnbind(intent);
     }
 
     @Override public void onDestroy() {
+        removeKeepAliveOverlay();
         if (session != null) session.detach(this);
         super.onDestroy();
     }
