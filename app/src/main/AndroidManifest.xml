@@ -15,6 +15,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
     <uses-permission android:name="android.permission.health.WRITE_HEART_RATE" />
     <uses-permission android:name="android.permission.health.WRITE_STEPS" />
     <uses-permission android:name="android.permission.health.WRITE_SLEEP" />
@@ -41,6 +42,13 @@
             android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="保持 Leaptic 戒指手势蓝牙连接与后台识别" />
+        </service>
+        <service android:name=".GestureGuardService" android:exported="false"
+            android:process=":guard"
+            android:stopWithTask="false"
+            android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="独立守护进程：保持戒指手势前台服务与无障碍服务存活" />
         </service>
         <service android:name=".RingControlService" android:exported="true"
             android:label="@string/ring_control_label" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">

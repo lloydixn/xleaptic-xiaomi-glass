@@ -28,6 +28,7 @@ import java.nio.charset.StandardCharsets;
 public final class GestureKeepAliveService extends Service {
     static final String CHANNEL = "gesture_keepalive";
     static final String HEARTBEAT_FILE = "guard_heartbeat";
+    static final String ACTION_GUARD_RESTART = "io.github.xleaptic.action.GUARD_RESTART";
     private static final int NOTIFICATION_ID = 412;
     private static final long HEARTBEAT_INTERVAL_MS = 20_000L;
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -47,17 +48,29 @@ public final class GestureKeepAliveService extends Service {
 
     static void sync(Context context) {
         Context app = context.getApplicationContext();
-        boolean keep = RingSession.get(app).shouldKeepGestureAlive();
+        // 配置仍开启时即使无障碍短暂掉线也保留守护，让 :guard 进程有机会恢复/提示；
+        // 关闭自定义手势或手动断开戒指后 wanted=false，两个服务都会停止。
+        boolean keep = RingSession.get(app).shouldKeepGestureAlive() || wanted(app);
         Intent intent = new Intent(app, GestureKeepAliveService.class);
         try {
             if (keep) {
                 app.startForegroundService(intent);
             } else {
                 app.stopService(intent);
+                GestureGuardService.stop(app);
             }
         } catch (RuntimeException e) {
             Log.w("Xleaptic", "gesture keepalive service update failed", e);
         }
+    }
+
+    /** 仅依据持久化配置判断是否应保活；用于主进程被重建时恢复前台服务。 */
+    static boolean wanted(Context context) {
+        Context app = context.getApplicationContext();
+        String address = app.getSharedPreferences("device", Context.MODE_PRIVATE).getString("address", "");
+        return !address.isEmpty()
+                && !RingHandoff.isPaused(app, address)
+                && GestureActions.enabled(GestureActions.preferences(app), address);
     }
 
     @Override public void onCreate() {
@@ -85,7 +98,9 @@ public final class GestureKeepAliveService extends Service {
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
-        if (!RingSession.get(this).shouldKeepGestureAlive()) {
+        boolean keep = RingSession.get(this).shouldKeepGestureAlive();
+        if (!keep && !wanted(this)) {
+            GestureGuardService.stop(this);
             stopSelf(startId);
             return START_NOT_STICKY;
         }
@@ -96,8 +111,8 @@ public final class GestureKeepAliveService extends Service {
             startForeground(NOTIFICATION_ID, notification);
         }
         writeHeartbeat();
-        main.removeCallbacks(heartbeatTask);
-        main.postDelayed(heartbeatTask, HEARTBEAT_INTERVAL_MS);
+        // 启动独立 :guard 守护进程；它在主进程/FGS 被清理时负责重新拉起本服务。
+        GestureGuardService.start(this);
         return START_STICKY;
     }
 
@@ -108,6 +123,7 @@ public final class GestureKeepAliveService extends Service {
         } catch (RuntimeException | java.io.IOException e) {
             Log.w("Xleaptic", "write keepalive heartbeat failed", e);
         }
+        main.removeCallbacks(heartbeatTask);
         main.postDelayed(heartbeatTask, HEARTBEAT_INTERVAL_MS);
     }
 

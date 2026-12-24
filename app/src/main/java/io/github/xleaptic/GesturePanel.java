@@ -2,7 +2,6 @@ package io.github.xleaptic;
 
 import android.app.Activity;
 import android.app.AlertDialog;
-import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
@@ -35,7 +34,7 @@ final class GesturePanel {
     private final Ui ui;
     private AlertDialog panel, editor;
     private TextView stateText, preview, glassesStatus;
-    private Button modeButton, permissionButton, listenerButton, rootGuardButton;
+    private Button modeButton, permissionButton, listenerButton, selfHealButton;
     private LinearLayout rows;
     private String editing;
     private Integer observed;
@@ -63,7 +62,7 @@ final class GesturePanel {
         }
         glassesStatus = null;
         listenerButton = null;
-        rootGuardButton = null;
+        selfHealButton = null;
     }
 
     private void stopGlassesListener() {
@@ -122,13 +121,12 @@ final class GesturePanel {
                 + "系统会按需绑定通知监听服务，不需要额外后台常驻。",
                 14, Ui.MUTED, false));
         ui.gap(form, 8);
-        rootGuardButton = ui.button("", false, this::toggleRootGuard);
-        form.addView(rootGuardButton);
+        selfHealButton = ui.button("", false, this::showSelfHealInfo);
+        form.addView(selfHealButton);
         updatePermission();
-        form.addView(ui.text("Root 守护（可选）：每 30 秒仅用 pidof/心跳文件检查一次，几乎不占 CPU 和内存；"
-                + "仅在 xLeaptic 进程掉线或超过 90 秒无心跳时，自动恢复无障碍与通知使用权。"
-                + "开启后会常驻并可能在系统关闭无障碍时自动写回，不使用时可在此卸载。",
-                14, Ui.MUTED, false));
+        form.addView(ui.text("无 root 保活：独立 :guard 守护进程 + 1×1 无障碍悬浮窗 + 前台服务心跳，"
+                + "手势服务掉线时由守护进程自动拉起。系统关闭无障碍时，若已通过 ADB 授予安全设置权限可自动写回，"
+                + "否则会通过通知提示手动重新开启。", 14, Ui.MUTED, false));
         GlassesMode.get(activity).addListener(glassesListener);
         glassesListening = true;
         updateGlassesStatus();
@@ -147,6 +145,7 @@ final class GesturePanel {
                 stopGlassesListener();
                 glassesStatus = null;
                 listenerButton = null;
+                selfHealButton = null;
             }
         });
         ring.readGestureMode(mode -> {
@@ -172,31 +171,27 @@ final class GesturePanel {
                 ? "跨应用控制已开启 · 系统设置" : "开启跨应用控制");
         if (listenerButton != null) listenerButton.setText(MediaState.get(activity).hasNotificationAccess()
                 ? "通知使用权已开启 · 系统设置" : "开启通知使用权（识别音乐播放）");
-        if (rootGuardButton != null) rootGuardButton.setText(RootGuard.isEnabled(activity)
-                ? "Root 守护已开启 · 点击卸载" : "安装 Root 守护（需 root，可选）");
+        if (selfHealButton != null) selfHealButton.setText(hasSecureSettings()
+                ? "无障碍自愈已授权（ADB）· 查看说明" : "无障碍自愈授权方法（ADB，可选）");
     }
 
-    private void toggleRootGuard() {
-        if (rootGuardButton == null) return;
-        rootGuardButton.setEnabled(false);
-        final boolean enable = !RootGuard.isEnabled(activity);
-        final Context app = activity.getApplicationContext();
-        new Thread(() -> {
-            String message;
-            try {
-                message = RootGuard.setEnabled(app, enable);
-            } catch (Exception e) {
-                message = "Root 守护操作失败：" + e.getMessage();
-            }
-            final String result = message;
-            activity.runOnUiThread(() -> {
-                if (rootGuardButton != null) {
-                    rootGuardButton.setEnabled(true);
-                    updatePermission();
-                }
-                toast(result);
-            });
-        }, "xleaptic-root-guard").start();
+    private boolean hasSecureSettings() {
+        return activity.checkSelfPermission(android.Manifest.permission.WRITE_SECURE_SETTINGS)
+                == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private void showSelfHealInfo() {
+        new AlertDialog.Builder(activity)
+                .setTitle("无障碍自愈（非 root，可选）")
+                .setMessage("本版本不包含任何 root 功能或脚本。\n\n"
+                        + "xLeaptic 已通过独立 :guard 守护进程、1×1 无障碍悬浮窗和前台服务心跳尽量保持手势服务存活。\n\n"
+                        + "Android 不允许普通应用自行重新启用无障碍服务。若系统或机型仍然关闭无障碍，"
+                        + "在已授予 WRITE_SECURE_SETTINGS 权限时，守护进程才能自动写回设置并触发系统重新绑定。"
+                        + "该权限不需要 root，只需在电脑开启 USB 调试后执行一次：\n\n"
+                        + "adb shell pm grant io.github.xleaptic android.permission.WRITE_SECURE_SETTINGS\n\n"
+                        + "未授权时仍可正常使用；无障碍被关闭后，守护进程会通过通知提示手动重新开启。")
+                .setPositiveButton("知道了", null)
+                .show();
     }
 
     private void updateMode() {
