@@ -1,4 +1,4 @@
-# xLeaptic × 小米 AI 眼镜
+# xleaptic fix × 小米 AI 眼镜
 
 > 基于 [uiharuayako/xleaptic](https://github.com/uiharuayako/xleaptic) 的非官方 Leaptic 戒指 Android 客户端分支。
 > 本分支新增 **小米 AI 眼镜联动**、**上下文自动手势路由** 与 **戒指手势后台保活/低延迟优化**。
@@ -6,7 +6,7 @@
 - 作者：**lloydixn**
 - 当前版本：**0.2.3**（Android `versionCode 213`）
 - 基于上游版本：xLeaptic 0.3.1
-- 应用名称：**xLeaptic 眼镜版**（包名保持 `io.github.xleaptic`，兼容 XiaoLink 与无障碍服务）
+- 应用名称：**xleaptic fix**（包名保持 `io.github.xleaptic`，兼容 XiaoLink 与无障碍服务）
 - 原项目：[uiharuayako/xleaptic](https://github.com/uiharuayako/xleaptic)
 - 本仓库：[lloydixn/xleaptic-xiaomi-glass](https://github.com/lloydixn/xleaptic-xiaomi-glass)
 - 分支：`feat/glasses-gesture-control`
