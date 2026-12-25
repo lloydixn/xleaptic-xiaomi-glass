@@ -32,6 +32,7 @@ public final class RingControlService extends AccessibilityService {
     private static final String TAG = "Xleaptic";
     private static final long[] OVERLAY_RETRY_MS = { 250L, 750L, 1500L };
     private RingSession session;
+    private volatile String cachedPackage;
     private final Handler main = new Handler(Looper.getMainLooper());
     private View keepAliveOverlay;
     private int overlayAttempt;
@@ -100,7 +101,14 @@ public final class RingControlService extends AccessibilityService {
         super.onDestroy();
     }
 
-    @Override public void onAccessibilityEvent(AccessibilityEvent event) {}
+    @Override public void onAccessibilityEvent(AccessibilityEvent event) {
+        if (event == null || event.getEventType() != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return;
+        CharSequence name = event.getPackageName();
+        if (name == null) return;
+        String pkg = name.toString();
+        if (!isProtectedPackage(pkg)) cachedPackage = pkg;
+    }
+
     @Override public void onInterrupt() {}
 
     void openApp(Intent launch) {
@@ -117,8 +125,16 @@ public final class RingControlService extends AccessibilityService {
 
     boolean swipeScreen(boolean up) { return performTouch(up ? Action.SWIPE_UP : Action.SWIPE_DOWN, null, 50, 50); }
 
-    /** 当前前台窗口包名；用于没有通知使用权时判断播放声音的是不是音乐 App。 */
+    boolean doubleTapCenter() {
+        if (!tapCenter()) return false;
+        main.postDelayed(this::tapCenter, 120);
+        return true;
+    }
+
+    /** 当前前台窗口包名（优先使用系统无障碍事件缓存，避免每次手势 IPC 查询）。 */
     String currentPackage() {
+        String cached = cachedPackage;
+        if (cached != null) return cached;
         AccessibilityNodeInfo root = getRootInActiveWindow();
         if (root == null) return null;
         try {

@@ -111,6 +111,11 @@ final class MediaState {
         return false;
     }
 
+    /** 短视频/信息流场景判定（用于日常手势自动切换）。 */
+    static boolean isShortVideoPackage(String pkg) {
+        return isFeedPackage(pkg);
+    }
+
     boolean hasNotificationAccess() {
         try {
             if (Build.VERSION.SDK_INT >= 27) {

@@ -69,6 +69,7 @@ public final class MainActivity extends Activity {
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
         prefs = getSharedPreferences("device", MODE_PRIVATE);
+        RecentsPreference.apply(this);
         address = prefs.getString("address", "");
         deviceName = prefs.getString("name", "");
         days = prefs.getInt("days", 1);
@@ -133,6 +134,7 @@ public final class MainActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         resumed = true;
+        RecentsPreference.apply(this);
         updateGesturePermission();
     }
     @Override protected void onPause() {
@@ -231,6 +233,7 @@ public final class MainActivity extends Activity {
         ui.section(content, "戒指设置");
         action("监测项目与频率", ready(), false, this::monitorSettings);
         action("手势与动作", ready(), false, () -> gestures.open());
+        action("其他设置", true, false, () -> startActivity(new Intent(this, OtherSettingsActivity.class)));
         action("转发手势到电脑", true, false, () -> relayDialog.show(prefs.getString("pc_relay_host", "")));
         if (session.forwardsToPc()) content.addView(ui.text(session.relayStatus(), 14, Ui.MUTED, false));
         action("让戒指震动", ready(), false, client::findRing);
