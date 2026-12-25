@@ -80,11 +80,18 @@ public class MediaStateTest {
             assertEquals(pkg, GestureSchemes.Scene.SHORT_VIDEO, ContextRouter.route(false, true,
                     GestureSchemes.Scene.MUSIC, true, pkg));
         }
-        // 未知前台（平板前台识别失败/事件丢失）且没有音乐在播：回退短视频滑动。
+        // 桌面/Launcher 回退音乐方案：双击打开网易云等音乐 App，不触发短视频左滑。
+        for (String pkg : new String[]{ "com.miui.home", "com.miui.com", "com.android.launcher3",
+                "com.google.android.apps.nexuslauncher", "com.huawei.android.launcher" }) {
+            assertEquals(pkg, GestureSchemes.Scene.MUSIC, ContextRouter.route(false, true,
+                    GestureSchemes.Scene.SHORT_VIDEO, false, pkg));
+            assertTrue(pkg, MediaState.isLauncherPackage(pkg));
+        }
+        // 非桌面未知前台（且没有音乐在播）仍回退短视频滑动。
         assertEquals(GestureSchemes.Scene.SHORT_VIDEO, ContextRouter.route(false, true,
                 GestureSchemes.Scene.MUSIC, false, null));
         assertEquals(GestureSchemes.Scene.SHORT_VIDEO, ContextRouter.route(false, true,
-                GestureSchemes.Scene.MUSIC, false, "com.android.launcher3"));
+                GestureSchemes.Scene.MUSIC, false, "com.example.notes"));
         // 后台音乐播放时未知前台仍走音乐。
         assertEquals(GestureSchemes.Scene.MUSIC, ContextRouter.route(false, true,
                 GestureSchemes.Scene.SHORT_VIDEO, true, null));
