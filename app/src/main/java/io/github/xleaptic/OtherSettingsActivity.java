@@ -15,8 +15,9 @@ import android.widget.TextView;
 /** 独立「其他设置」页：隐藏后台卡片、后台保活状态、通知使用权、无障碍服务与自愈。 */
 public final class OtherSettingsActivity extends Activity {
     private Ui ui;
-    private Switch hideRecents;
-    private TextView keepAliveValue, notificationValue, accessibilityValue, selfHealValue;
+    private Switch hideRecents, selfHealSwitch;
+    private TextView keepAliveValue, notificationValue, accessibilityValue, selfHealStatus;
+    private boolean updating;
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
@@ -79,9 +80,22 @@ public final class OtherSettingsActivity extends Activity {
         // 无障碍服务
         accessibilityValue = row(content, "无障碍服务", "跨应用点按、滑屏与前台识别", "已开启",
                 () -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
-        // 无障碍自愈
-        selfHealValue = row(content, "无障碍自愈", "ADB 可选授权，关闭后自动写回", "未授权",
-                this::showSelfHealInfo);
+        // 无障碍自愈：用户自行开启的开关，默认关闭
+        LinearLayout selfRow = ui.row();
+        ui.pad(selfRow, 12, 9);
+        ui.click(selfRow, () -> selfHealSwitch.setChecked(!selfHealSwitch.isChecked()), Ui.PALE, 12);
+        LinearLayout selfText = ui.col();
+        selfText.addView(ui.text("无障碍自愈", 15, Ui.INK, false));
+        selfHealStatus = ui.text("已关闭 · 需 ADB 授权", 12, Ui.MUTED, false);
+        selfText.addView(selfHealStatus);
+        ui.flex(selfRow, selfText);
+        selfHealSwitch = new Switch(this);
+        selfHealSwitch.setOnCheckedChangeListener((button, checked) -> onSelfHealToggled(checked));
+        selfRow.addView(selfHealSwitch);
+        content.addView(selfRow);
+        ui.gap(content, 6);
+        Button adbButton = ui.button("查看 ADB 授权方法", false, this::showSelfHealInfo);
+        content.addView(adbButton);
 
         ui.gap(content, 8);
         content.addView(ui.text("权限与保活在这里统一管理；手势与动作页只负责手势方案与动作映射。",
@@ -116,7 +130,10 @@ public final class OtherSettingsActivity extends Activity {
     }
 
     private void updateStatuses() {
+        updating = true;
         if (hideRecents != null) hideRecents.setChecked(RecentsPreference.isHidden(this));
+        if (selfHealSwitch != null) selfHealSwitch.setChecked(AccessibilitySelfHeal.isUserEnabled(this));
+        updating = false;
         if (keepAliveValue != null) {
             boolean running = GestureKeepAliveService.wanted(this)
                     && GestureKeepAliveService.heartbeatFresh(this);
@@ -128,21 +145,64 @@ public final class OtherSettingsActivity extends Activity {
         if (accessibilityValue != null) {
             accessibilityValue.setText(AccessibilitySelfHeal.isAccessibilityEnabled(this) ? "已开启" : "未开启");
         }
-        if (selfHealValue != null) {
-            selfHealValue.setText(AccessibilitySelfHeal.hasWriteSecureSettings(this) ? "已授权" : "未授权");
+        if (selfHealStatus != null) {
+            boolean on = AccessibilitySelfHeal.isUserEnabled(this);
+            boolean granted = AccessibilitySelfHeal.hasWriteSecureSettings(this);
+            selfHealStatus.setText((on ? "已开启" : "已关闭") + " · "
+                    + (granted ? "ADB 已授权" : "未授权（需 ADB 授权）"));
         }
+    }
+
+    private void onSelfHealToggled(boolean checked) {
+        if (updating) return;
+        if (!checked) {
+            AccessibilitySelfHeal.setUserEnabled(this, false);
+            updateStatuses();
+            toast("无障碍自愈已关闭");
+            return;
+        }
+        if (AccessibilitySelfHeal.hasWriteSecureSettings(this)) {
+            AccessibilitySelfHeal.setUserEnabled(this, true);
+            updateStatuses();
+            toast("无障碍自愈已开启");
+            return;
+        }
+        AccessibilitySelfHeal.setUserEnabled(this, false);
+        updateStatuses();
+        new AlertDialog.Builder(this)
+                .setTitle("需要先授予 ADB 权限")
+                .setMessage("无障碍自愈需要 WRITE_SECURE_SETTINGS 权限（不需要 root）。\n\n"
+                        + "请在电脑开启 USB 调试后执行一次：\n\n"
+                        + "adb shell pm grant io.github.xleaptic android.permission.WRITE_SECURE_SETTINGS\n\n"
+                        + "授权完成后点击「已授权，重试」开启开关。")
+                .setPositiveButton("已授权，重试", (dialog, which) -> {
+                    if (AccessibilitySelfHeal.hasWriteSecureSettings(this)) {
+                        AccessibilitySelfHeal.setUserEnabled(this, true);
+                        updateStatuses();
+                        toast("无障碍自愈已开启");
+                    } else {
+                        updateStatuses();
+                        toast("尚未检测到授权，请执行 ADB 命令后再试");
+                    }
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void toast(String text) {
+        if (!isDestroyed()) android.widget.Toast.makeText(this, text, android.widget.Toast.LENGTH_SHORT).show();
     }
 
     private void showSelfHealInfo() {
         new AlertDialog.Builder(this)
-                .setTitle("无障碍自愈（非 root，可选）")
-                .setMessage("本应用不包含任何 root 功能或脚本。\n\n"
-                        + "单进程保活通过前台服务、1×1 无障碍悬浮窗、低频 JobScheduler 巡检和系统无障碍重绑保持手势服务。\n\n"
-                        + "Android 不允许普通应用自行重新启用无障碍服务。若系统仍关闭无障碍，"
-                        + "在已授予 WRITE_SECURE_SETTINGS 权限时，后台巡检才能自动写回设置并触发系统重新绑定。"
-                        + "该权限不需要 root，只需在电脑开启 USB 调试后执行一次：\n\n"
+                .setTitle("无障碍自愈授权方法（非 root）")
+                .setMessage("无障碍自愈是默认关闭的可选功能，需要在「其他设置」里手动打开开关。\n\n"
+                        + "开启后：当后台巡检发现无障碍服务被系统关闭、且已获得 WRITE_SECURE_SETTINGS 权限时，"
+                        + "会把 xLeaptic Service 写回 enabled_accessibility_services 并设置 accessibility_enabled=1，"
+                        + "触发系统重新绑定。未开启开关时不会自动修改任何系统设置。\n\n"
+                        + "本应用不包含任何 root 功能或脚本。权限可通过电脑 ADB 一次性授予：\n\n"
                         + "adb shell pm grant io.github.xleaptic android.permission.WRITE_SECURE_SETTINGS\n\n"
-                        + "未授权时仍可正常使用；无障碍被关闭后会通过前台服务/系统设置提示手动重新开启。")
+                        + "未授权也不影响正常使用；此时开关无法生效，无障碍被关闭后请手动在系统设置中重新开启。")
                 .setPositiveButton("知道了", null)
                 .show();
     }

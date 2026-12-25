@@ -14,10 +14,23 @@ import java.util.List;
 /** 单进程内的无障碍自愈：仅在已通过 ADB 授予 WRITE_SECURE_SETTINGS 且无障碍被关闭时写回设置。 */
 final class AccessibilitySelfHeal {
     private static final String TAG = "Xleaptic";
+    private static final String PREFS = "app_settings";
+    private static final String KEY_USER_ENABLED = "accessibility_self_heal";
     private static final String COMPONENT =
             "io.github.xleaptic/io.github.xleaptic.RingControlService";
 
     private AccessibilitySelfHeal() {}
+
+    /** 用户是否在「其他设置」中主动开启了无障碍自愈（默认关闭）。 */
+    static boolean isUserEnabled(Context context) {
+        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getBoolean(KEY_USER_ENABLED, false);
+    }
+
+    static void setUserEnabled(Context context, boolean enabled) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putBoolean(KEY_USER_ENABLED, enabled).apply();
+    }
 
     static boolean isAccessibilityEnabled(Context context) {
         AccessibilityManager manager = context.getSystemService(AccessibilityManager.class);
@@ -43,6 +56,7 @@ final class AccessibilitySelfHeal {
     }
 
     static boolean restoreIfNeeded(Context context) {
+        if (!isUserEnabled(context)) return false;
         if (isAccessibilityEnabled(context) || !hasWriteSecureSettings(context)) return false;
         try {
             String current = Settings.Secure.getString(context.getContentResolver(), "enabled_accessibility_services");
