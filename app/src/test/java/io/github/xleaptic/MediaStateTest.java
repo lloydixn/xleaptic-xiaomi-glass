@@ -52,6 +52,49 @@ public class MediaStateTest {
         assertEquals(MediaState.Kind.NONE, MediaState.resolve(false, true, MediaState.Kind.PLAYING, "com.ss.android.ugc.aweme"));
     }
 
+    @Test public void shortVideoPackagesCoverCommonFeedAppsAndExcludeMusic() {
+        String[] feeds = {
+                "com.ss.android.ugc.aweme", "com.ss.android.ugc.aweme.lite", "com.zhiliaoapp.musically",
+                "com.smile.gifmaker", "tv.danmaku.bili", "com.bilibili.app.blue", "com.phoenix.read",
+                "com.xingin.xhs", "com.coolapk.market", "com.sina.weibo", "com.baidu.tieba",
+                "com.zhihu.android", "com.ss.android.article.news", "com.google.android.youtube"
+        };
+        for (String pkg : feeds) assertTrue(pkg, MediaState.isShortVideoPackage(pkg));
+        assertFalse(MediaState.isShortVideoPackage("com.netease.cloudmusic"));
+        assertFalse(MediaState.isShortVideoPackage("com.miui.player"));
+        assertFalse(MediaState.isShortVideoPackage("com.apple.android.music"));
+        assertFalse(MediaState.isShortVideoPackage("com.google.android.apps.youtube.music"));
+    }
+
+    @Test public void sceneRoutingPrefersForegroundAppThenMusicPlayback() {
+        // 音乐 App 在前台：即使没有播放也走音乐方案。
+        assertEquals(GestureSchemes.Scene.MUSIC, ContextRouter.route(false, true,
+                GestureSchemes.Scene.SHORT_VIDEO, false, "com.netease.cloudmusic"));
+        assertEquals(GestureSchemes.Scene.MUSIC, ContextRouter.route(false, true,
+                GestureSchemes.Scene.SHORT_VIDEO, false, "com.miui.player"));
+        assertEquals(GestureSchemes.Scene.MUSIC, ContextRouter.route(false, true,
+                GestureSchemes.Scene.SHORT_VIDEO, false, "com.apple.android.music"));
+        // 短视频/信息流在前台：优先于播放中的音乐状态。
+        for (String pkg : new String[]{ "com.ss.android.ugc.aweme", "tv.danmaku.bili", "com.phoenix.read",
+                "com.xingin.xhs", "com.coolapk.market", "com.sina.weibo", "com.baidu.tieba" }) {
+            assertEquals(pkg, GestureSchemes.Scene.SHORT_VIDEO, ContextRouter.route(false, true,
+                    GestureSchemes.Scene.MUSIC, true, pkg));
+        }
+        // 未知前台（平板前台识别失败/事件丢失）且没有音乐在播：回退短视频滑动。
+        assertEquals(GestureSchemes.Scene.SHORT_VIDEO, ContextRouter.route(false, true,
+                GestureSchemes.Scene.MUSIC, false, null));
+        assertEquals(GestureSchemes.Scene.SHORT_VIDEO, ContextRouter.route(false, true,
+                GestureSchemes.Scene.MUSIC, false, "com.android.launcher3"));
+        // 后台音乐播放时未知前台仍走音乐。
+        assertEquals(GestureSchemes.Scene.MUSIC, ContextRouter.route(false, true,
+                GestureSchemes.Scene.SHORT_VIDEO, true, null));
+        // 眼镜连接与手动模式优先。
+        assertEquals(GestureSchemes.Scene.GLASSES, ContextRouter.route(true, true,
+                GestureSchemes.Scene.MUSIC, true, "com.ss.android.ugc.aweme"));
+        assertEquals(GestureSchemes.Scene.MUSIC, ContextRouter.route(false, false,
+                GestureSchemes.Scene.MUSIC, false, "tv.danmaku.bili"));
+    }
+
     @Test public void fallbackDoesNotTreatShortVideoAudioAsMusic() {
         assertEquals(MediaState.Kind.NONE, MediaState.fallback(false, "com.ss.android.ugc.aweme"));
         assertEquals(MediaState.Kind.NONE, MediaState.fallback(true, "com.ss.android.ugc.aweme"));

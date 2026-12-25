@@ -14,6 +14,7 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
+import android.os.SystemClock;
 import android.util.Log;
 import android.view.Display;
 import android.view.Gravity;
@@ -31,8 +32,10 @@ import io.github.xleaptic.GestureActions.Action;
 public final class RingControlService extends AccessibilityService {
     private static final String TAG = "Xleaptic";
     private static final long[] OVERLAY_RETRY_MS = { 250L, 750L, 1500L };
+    private static final long PACKAGE_CACHE_MS = 800L;
     private RingSession session;
     private volatile String cachedPackage;
+    private volatile long cachedAt;
     private final Handler main = new Handler(Looper.getMainLooper());
     private View keepAliveOverlay;
     private int overlayAttempt;
@@ -102,17 +105,31 @@ public final class RingControlService extends AccessibilityService {
     }
 
     @Override public void onAccessibilityEvent(AccessibilityEvent event) {
-        if (event == null || event.getEventType() != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return;
+        if (event == null) return;
+        int type = event.getEventType();
+        if (type != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+                && type != AccessibilityEvent.TYPE_WINDOWS_CHANGED) return;
         CharSequence name = event.getPackageName();
-        if (name == null) return;
-        String pkg = name.toString();
-        if (!isProtectedPackage(pkg)) cachedPackage = pkg;
+        if (name != null) rememberPackage(name.toString());
+    }
+
+    private void rememberPackage(String pkg) {
+        if (pkg == null || pkg.isEmpty() || isOverlayPackage(pkg)) return;
+        cachedPackage = pkg;
+        cachedAt = SystemClock.uptimeMillis();
+    }
+
+    void invalidateForegroundCache() {
+        cachedAt = 0;
     }
 
     @Override public void onInterrupt() {}
 
     void openApp(Intent launch) {
-        if (unlocked() && focusedApp(null, null)) startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        if (unlocked() && focusedApp(null, null)) {
+            startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            invalidateForegroundCache();
+        }
     }
 
     void touch(Action action, String camera, int x, int y) {
@@ -131,18 +148,54 @@ public final class RingControlService extends AccessibilityService {
         return true;
     }
 
-    /** 当前前台窗口包名（优先使用系统无障碍事件缓存，避免每次手势 IPC 查询）。 */
+    /** 当前前台窗口包名（优先使用无障碍事件缓存；缓存过期或平板事件缺失时主动查询当前焦点窗口）。 */
     String currentPackage() {
+        long now = SystemClock.uptimeMillis();
         String cached = cachedPackage;
-        if (cached != null) return cached;
-        AccessibilityNodeInfo root = getRootInActiveWindow();
-        if (root == null) return null;
-        try {
-            CharSequence name = root.getPackageName();
-            return name == null ? null : name.toString();
-        } finally {
-            root.recycle();
+        if (cached != null && now - cachedAt <= PACKAGE_CACHE_MS) return cached;
+        String fresh = queryForegroundPackage();
+        if (fresh != null && !fresh.isEmpty()) {
+            rememberPackage(fresh);
+            return fresh;
         }
+        return cached;
+    }
+
+    @SuppressWarnings("deprecation")
+    private String queryForegroundPackage() {
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        if (root != null) {
+            try {
+                CharSequence name = root.getPackageName();
+                if (name != null && !isOverlayPackage(name.toString())) return name.toString();
+            } finally {
+                root.recycle();
+            }
+        }
+        List<AccessibilityWindowInfo> windows = getWindows();
+        if (windows == null) return null;
+        try {
+            for (AccessibilityWindowInfo window : windows) {
+                if (window == null || !window.isFocused()
+                        || window.getType() != AccessibilityWindowInfo.TYPE_APPLICATION) continue;
+                AccessibilityNodeInfo node = Build.VERSION.SDK_INT >= 33 ? window.getRoot(0) : window.getRoot();
+                if (node == null) continue;
+                try {
+                    CharSequence name = node.getPackageName();
+                    if (name != null && !isOverlayPackage(name.toString())) return name.toString();
+                } finally {
+                    node.recycle();
+                }
+            }
+        } finally {
+            for (AccessibilityWindowInfo window : windows) if (window != null) window.recycle();
+        }
+        return null;
+    }
+
+    private static boolean isOverlayPackage(String pkg) {
+        return pkg.equals("android") || pkg.endsWith(".systemui")
+                || pkg.endsWith(".permissioncontroller") || pkg.endsWith(".packageinstaller");
     }
 
     @SuppressWarnings("deprecation") // This is an input display, not a layout inside an activity window.
