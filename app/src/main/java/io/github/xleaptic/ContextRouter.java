@@ -8,8 +8,8 @@ import io.github.xleaptic.protocol.Gesture;
 /**
  * 手势场景路由器：根据当前状态选择三个独立场景之一。
  *   GLASSES     眼镜 ACL 已连接且 XiaoLink 会话心跳就绪
- *   SHORT_VIDEO 自动切换开启且前台是短视频/信息流 App
- *   MUSIC       音乐播放中 / 音乐 App 在前台，或日常回退
+ *   SHORT_VIDEO 自动切换开启且前台是短视频/信息流 App；未知前台且未播放音乐时回退到此场景
+ *   MUSIC       音乐 App 在前台（优先于音乐播放状态）或后台音乐正在播放
  * 只做场景选择与手势广播，不改变戒指原始触控模式或系统触控。
  */
 final class ContextRouter {
@@ -17,11 +17,24 @@ final class ContextRouter {
 
     static GestureSchemes.Scene scene(GlassesMode glasses, boolean musicPlaying,
                                       String foregroundPackage, Context context) {
-        if (glasses != null && glasses.active()) return GestureSchemes.Scene.GLASSES;
-        if (!GestureSchemes.autoSwitch(context)) return GestureSchemes.currentScene(context);
+        boolean glassesActive = glasses != null && glasses.active();
+        boolean autoSwitch = GestureSchemes.autoSwitch(context);
+        GestureSchemes.Scene current = GestureSchemes.currentScene(context);
+        return route(glassesActive, autoSwitch, current, musicPlaying, foregroundPackage);
+    }
+
+    /** 纯逻辑路由，便于单测。 */
+    static GestureSchemes.Scene route(boolean glassesActive, boolean autoSwitch,
+                                      GestureSchemes.Scene currentScene, boolean musicPlaying,
+                                      String foregroundPackage) {
+        if (glassesActive) return GestureSchemes.Scene.GLASSES;
+        if (!autoSwitch) return currentScene == null ? GestureSchemes.Scene.MUSIC : currentScene;
+        // 先按前台 App 精确判定：音乐 App 永远优先，其次短视频/信息流。
+        if (MediaState.isMusicPackage(foregroundPackage)) return GestureSchemes.Scene.MUSIC;
         if (MediaState.isShortVideoPackage(foregroundPackage)) return GestureSchemes.Scene.SHORT_VIDEO;
-        if (musicPlaying || MediaState.isMusicPackage(foregroundPackage)) return GestureSchemes.Scene.MUSIC;
-        return GestureSchemes.Scene.MUSIC;
+        if (musicPlaying) return GestureSchemes.Scene.MUSIC;
+        // 未知前台且没有音乐在播：回退到短视频/滑动方案，兼容未收录的短剧、信息流与海外版 App。
+        return GestureSchemes.Scene.SHORT_VIDEO;
     }
 
     static void broadcast(Context context, Gesture gesture) {

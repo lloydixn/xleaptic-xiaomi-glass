@@ -10,6 +10,7 @@ import android.media.session.PlaybackState;
 import android.os.Build;
 import android.provider.Settings;
 import android.text.TextUtils;
+import android.view.KeyEvent;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -30,15 +31,36 @@ final class MediaState {
             "com.spotify.music", "com.google.android.apps.youtube.music", "com.amazon.music",
             "com.samsung.android.music", "com.sec.android.app.music", "com.android.music", "com.oppo.music",
             "com.vivo.music", "com.huawei.music", "com.coloros.music", "com.soundcloud.android",
-            "com.deezer.android.app", "com.pandora.android", "com.aspiro.tidal"
+            "com.deezer.android.app", "com.pandora.android", "com.aspiro.tidal",
+            "cn.kuwo.player", "com.migu.music", "com.tencent.qqmusiclite"
     ));
     private static final String[] MUSIC_HINTS = { "music", "player", "podcast", "radio", "audiobook" };
     private static final String[] NOT_MUSIC_HINTS = {
-            "video", "aweme", "douyin", "kuaishou", "bilibili", "short", "tiktok", "reels"
+            "video", "aweme", "douyin", "kuaishou", "bilibili", "short", "tiktok", "reels",
+            "musically", "trill", "pilipili", "coolapk", "tieba", "weibo", "zhihu", "phoenix"
     };
     private static final String[] FEED_HINTS = {
             "aweme", "douyin", "kuaishou", "bilibili", "xiaohongshu", "xingin", "weibo",
             "tiktok", "reels", "shortvideo", "kuaikan", "zhihu", "toutiao", "youtube"
+    };
+    /** 常见短视频/短剧/信息流 App（含 Google Play 国际版与主要第三方客户端）。 */
+    private static final Set<String> SHORT_VIDEO_PACKAGES = new HashSet<>(Arrays.asList(
+            "com.ss.android.ugc.aweme", "com.ss.android.ugc.aweme.lite", "com.ss.android.ugc.aweme.hd",
+            "com.ss.android.ugc.live", "com.ss.android.ugc.trill", "com.zhiliaoapp.musically",
+            "com.zhiliaoapp.musically.go", "com.smile.gifmaker", "com.kuaishou.nebula",
+            "tv.danmaku.bili", "tv.danmaku.bilibilihd", "com.bilibili.app.in", "com.bilibili.app.blue",
+            "com.bilibili.app.bili", "com.phoenix.read", "com.xingin.xhs", "com.xingin.xhs.lite",
+            "com.coolapk.market", "com.coolapk.market.lite", "com.sina.weibo", "com.weico.international",
+            "com.baidu.tieba", "com.baidu.tieba.mini", "com.zhihu.android", "com.zhihu.android.lite",
+            "com.ss.android.article.news", "com.ss.android.article.lite", "com.ss.android.article.video",
+            "com.google.android.youtube", "com.google.android.youtube.tv", "com.pilipili.app",
+            "com.pilipili", "com.xiaoma.pilipili", "com.kuaikan.comic", "com.kuaikan.comic.lite"
+    ));
+    private static final String[] SHORT_VIDEO_HINTS = {
+            "aweme", "douyin", "tiktok", "trill", "musically", "kuaishou", "gifmaker", "bilibili",
+            "bili", "pilipili", "xiaohongshu", "xingin", "coolapk", "weibo", "tieba", "zhihu",
+            "toutiao", "article.news", "article.video", "phoenix.read", "hongguo", "duanju",
+            "shortplay", "shortdrama", "kuaikan", "youtube", "reels", "shortvideo"
     };
     private static MediaState instance;
 
@@ -98,7 +120,7 @@ final class MediaState {
     /** 没有通知使用权时的近似：只有前台是短视频/信息流类 App 时，才把声音视为非音乐。 */
     static Kind fallback(boolean audioActive, String foregroundPackage) {
         if (!audioActive) return Kind.NONE;
-        if (foregroundPackage != null && !isMusicPackage(foregroundPackage) && isFeedPackage(foregroundPackage)) {
+        if (foregroundPackage != null && !isMusicPackage(foregroundPackage) && isShortVideoPackage(foregroundPackage)) {
             return Kind.NONE;
         }
         return Kind.PLAYING;
@@ -111,9 +133,14 @@ final class MediaState {
         return false;
     }
 
-    /** 短视频/信息流场景判定（用于日常手势自动切换）。 */
+    /** 短视频/信息流场景判定（用于日常手势自动切换）；音乐 App 永远优先按音乐处理。 */
     static boolean isShortVideoPackage(String pkg) {
-        return isFeedPackage(pkg);
+        if (pkg == null) return false;
+        String p = pkg.toLowerCase(Locale.ROOT);
+        if (isMusicPackage(p)) return false;
+        if (SHORT_VIDEO_PACKAGES.contains(p)) return true;
+        for (String hint : SHORT_VIDEO_HINTS) if (p.contains(hint)) return true;
+        return false;
     }
 
     boolean hasNotificationAccess() {
@@ -132,19 +159,69 @@ final class MediaState {
         return false;
     }
 
-    private List<Session> activeSessions() {
+    private List<MediaController> activeControllers() {
         if (sessions == null) return null;
         try {
-            List<MediaController> controllers = sessions.getActiveSessions(listener);
-            List<Session> list = new ArrayList<>();
-            for (MediaController controller : controllers) {
-                PlaybackState state = controller.getPlaybackState();
-                int code = state == null ? PlaybackState.STATE_NONE : state.getState();
-                list.add(new Session(controller.getPackageName(), code));
-            }
-            return list;
+            return sessions.getActiveSessions(listener);
         } catch (RuntimeException e) {
             return null;
+        }
+    }
+
+    private List<Session> activeSessions() {
+        List<MediaController> controllers = activeControllers();
+        if (controllers == null) return null;
+        List<Session> list = new ArrayList<>();
+        for (MediaController controller : controllers) {
+            PlaybackState state = controller.getPlaybackState();
+            int code = state == null ? PlaybackState.STATE_NONE : state.getState();
+            list.add(new Session(controller.getPackageName(), code));
+        }
+        return list;
+    }
+
+    /**
+     * 直接通过 MediaController 的 TransportControls 控制音乐。
+     * 比 AudioManager.dispatchMediaKeyEvent 更可靠，尤其是网易云等 App 冷启动/通知栏播放器刚出现时。
+     */
+    boolean controlMedia(int keyCode, String preferredPackage) {
+        List<MediaController> controllers = activeControllers();
+        if (controllers == null || controllers.isEmpty()) return false;
+        MediaController best = null;
+        int bestScore = -1;
+        for (MediaController controller : controllers) {
+            String pkg = controller.getPackageName();
+            if (!isMusicPackage(pkg)) continue;
+            int score = 0;
+            if (preferredPackage != null && preferredPackage.equalsIgnoreCase(pkg)) score += 4;
+            PlaybackState state = controller.getPlaybackState();
+            if (state != null && state.getState() == PlaybackState.STATE_PLAYING) score += 2;
+            if (score > bestScore) {
+                bestScore = score;
+                best = controller;
+            }
+        }
+        if (best == null || best.getTransportControls() == null) return false;
+        try {
+            MediaController.TransportControls controls = best.getTransportControls();
+            if (keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) {
+                PlaybackState state = best.getPlaybackState();
+                if (state != null && state.getState() == PlaybackState.STATE_PLAYING) controls.pause();
+                else controls.play();
+            } else if (keyCode == KeyEvent.KEYCODE_MEDIA_NEXT) {
+                controls.skipToNext();
+            } else if (keyCode == KeyEvent.KEYCODE_MEDIA_PREVIOUS) {
+                controls.skipToPrevious();
+            } else if (keyCode == KeyEvent.KEYCODE_MEDIA_PLAY) {
+                controls.play();
+            } else if (keyCode == KeyEvent.KEYCODE_MEDIA_PAUSE) {
+                controls.pause();
+            } else {
+                return false;
+            }
+            return true;
+        } catch (RuntimeException e) {
+            return false;
         }
     }
 
@@ -154,7 +231,7 @@ final class MediaState {
         if (sessionKind == Kind.PLAYING || sessionKind == Kind.PAUSED) return sessionKind;
         if (!audioActive) return Kind.NONE;
         if (foregroundPackage == null) return Kind.NONE;
-        return isFeedPackage(foregroundPackage) ? Kind.NONE : Kind.PLAYING;
+        return isShortVideoPackage(foregroundPackage) ? Kind.NONE : Kind.PLAYING;
     }
 
     boolean audioActive() {

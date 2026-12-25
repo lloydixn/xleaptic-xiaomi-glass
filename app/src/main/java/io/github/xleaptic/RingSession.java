@@ -289,7 +289,7 @@ final class RingSession implements RingClient.Listener {
         android.util.Log.i("Xleaptic", "route scene=" + scene + " action=" + action + " music=" + musicPlaying
                 + " fg=" + foregroundPackage + " notify=" + notificationAccess);
         GestureActions.runSelected(context, client, state == RingClient.State.READY, control, foreground,
-                address, gesture, scene, action, musicPlaying);
+                address, gesture, scene, action, musicPlaying, foregroundPackage);
     }
 
     @Override public void onSyncResult(List<Sample> samples, boolean complete, String message) {

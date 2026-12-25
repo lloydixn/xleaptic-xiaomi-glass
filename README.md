@@ -4,7 +4,7 @@
 > 本分支新增 **小米 AI 眼镜联动**、**三场景可自定义手势方案**、**单进程低开销后台保活** 与 **戒指设置「其他设置」页**。
 
 - 作者：**lloydixn**
-- 当前版本：**0.3.1**（Android `versionCode 301`）
+- 当前版本：**0.3.2**（Android `versionCode 302`）
 - 基于上游版本：xLeaptic 0.3.1
 - 应用名称：**xleaptic fix**（包名保持 `io.github.xleaptic`，兼容 XiaoLink 与无障碍服务）
 - 原项目：[uiharuayako/xleaptic](https://github.com/uiharuayako/xleaptic)
