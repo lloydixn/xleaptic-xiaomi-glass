@@ -133,6 +133,14 @@ final class MediaState {
         return false;
     }
 
+    /** 系统桌面/Launcher 包名：用于桌面时自动走音乐方案，避免误触发短视频滑动/点赞。 */
+    static boolean isLauncherPackage(String pkg) {
+        if (pkg == null) return false;
+        String p = pkg.toLowerCase(Locale.ROOT);
+        if (p.equals("com.miui.com") || p.equals("com.miui.home") || p.startsWith("com.miui.home.")) return true;
+        return p.endsWith(".home") || p.contains("launcher");
+    }
+
     /** 短视频/信息流场景判定（用于日常手势自动切换）；音乐 App 永远优先按音乐处理。 */
     static boolean isShortVideoPackage(String pkg) {
         if (pkg == null) return false;
