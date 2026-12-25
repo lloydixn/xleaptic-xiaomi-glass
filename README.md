@@ -4,7 +4,7 @@
 > 本分支新增 **小米 AI 眼镜联动**、**三场景可自定义手势方案**、**单进程低开销后台保活** 与 **戒指设置「其他设置」页**。
 
 - 作者：**lloydixn**
-- 当前版本：**0.3.0**（Android `versionCode 300`）
+- 当前版本：**0.3.1**（Android `versionCode 301`）
 - 基于上游版本：xLeaptic 0.3.1
 - 应用名称：**xleaptic fix**（包名保持 `io.github.xleaptic`，兼容 XiaoLink 与无障碍服务）
 - 原项目：[uiharuayako/xleaptic](https://github.com/uiharuayako/xleaptic)
@@ -85,7 +85,7 @@
 | 后台保活 | 显示当前保活状态（手势开启且有新鲜心跳时为「运行中」） |
 | 通知使用权 | 显示状态；点击跳转系统通知使用权设置 |
 | 无障碍服务 | 显示状态；点击跳转系统无障碍设置 |
-| 无障碍自愈 | 显示 ADB 授权状态；点击查看非 root 的 ADB 授权方法 |
+| 无障碍自愈 | 默认关闭的独立开关；开启且已通过 ADB 授予 `WRITE_SECURE_SETTINGS` 时，才能在系统关闭无障碍后自动写回并触发重绑；下方提供 ADB 授权方法 |
 
 手势与动作页不再放置通知使用权、无障碍等权限入口，只负责手势方案与动作映射。
 
@@ -100,7 +100,7 @@
 | 无障碍防冻结 | `RingControlService` 持有 1×1 透明 `TYPE_ACCESSIBILITY_OVERLAY` 悬浮窗 |
 | 心跳 | 60 秒写一次心跳文件（0.2.3 为 20 秒） |
 | 看门狗 | `GestureWatchdogJobService` 由 JobScheduler 每 15 分钟巡检一次；仅当心跳过期时尝试拉起前台服务并执行无障碍自愈 |
-| 无障碍自愈 | 主进程内检查；仅当通过 ADB 授予 `WRITE_SECURE_SETTINGS` 且无障碍被关闭时写回设置并触发系统重绑 |
+| 无障碍自愈 | 主进程内检查；仅在用户在「其他设置」开启开关、已通过 ADB 授予 `WRITE_SECURE_SETTINGS` 且无障碍被关闭时写回设置并触发系统重绑；默认关闭，不自动修改系统设置 |
 | 触控灵敏度 | 亮屏时 BLE 使用 `CONNECTION_PRIORITY_HIGH`；息屏切回 `CONNECTION_PRIORITY_BALANCED` 降低后台耗电 |
 | 前台识别 | `RingControlService` 缓存 `TYPE_WINDOW_STATE_CHANGED` 的应用包名，手势路由直接读取缓存，减少每次手势的 IPC |
 | 重连 | 退避 1.5s → 3s → 6s → 10s → 30s → 60s；亮屏/解锁/蓝牙恢复/任务被划掉时立即重连 |
@@ -125,7 +125,7 @@ adb shell pm grant io.github.xleaptic android.permission.WRITE_SECURE_SETTINGS
    - 按需开启/关闭「隐藏后台卡片」
    - 开启「通知使用权」（识别音乐/视频播放状态）
    - 开启「无障碍服务」xLeaptic Service
-   - 可选：用 ADB 授予安全设置权限后，无障碍自愈显示「已授权」
+   - 可选：用 ADB 授予安全设置权限后，在「其他设置」手动打开「无障碍自愈」开关；未授权时打开开关会弹出 ADB 授权提示并保持关闭
 4. 将 xLeaptic 省电策略设为「无限制」
 5. 若使用眼镜联动：安装修改版 XiaoLink，连接眼镜并在 XiaoLink 保持后台运行
 
