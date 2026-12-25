@@ -5,6 +5,7 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PowerManager;
 import android.util.Log;
 
 import java.time.ZoneId;
@@ -44,7 +45,7 @@ final class RingSession implements RingClient.Listener {
     private boolean forwardToPc;
     private String relayStatus = "局域网转发已关闭";
     private RingClient.Listener backgroundReader;
-    private static final long[] RECONNECT_DELAYS_MS = { 1500, 3000, 6000, 10000 };
+    private static final long[] RECONNECT_DELAYS_MS = { 1500, 3000, 6000, 10000, 30000, 60000 };
     private int reconnectAttempt;
     private final Runnable reconnectTask = this::reconnectFromBackground;
 
@@ -78,9 +79,16 @@ final class RingSession implements RingClient.Listener {
     void attach(RingControlService service) {
         control = service;
         client.clearPendingGestures();
+        PowerManager power = context.getSystemService(PowerManager.class);
+        client.setTouchPriority(power == null || power.isInteractive());
         if (ui != null) ui.updateGesturePermission();
         GestureKeepAliveService.sync(context);
         if (state == RingClient.State.IDLE) scheduleGestureReconnect(0);
+    }
+
+    /** 屏幕亮起时用短连接间隔保证触控灵敏；息屏切回均衡间隔降低后台耗电。 */
+    void setScreenInteractive(boolean interactive) {
+        client.setTouchPriority(interactive);
     }
 
     void detach(RingControlService service) {
@@ -264,7 +272,7 @@ final class RingSession implements RingClient.Listener {
         }
         boolean notificationAccess = mediaState.hasNotificationAccess();
         boolean canQueryForeground = control != null;
-        String foregroundPackage = canQueryForeground && !notificationAccess ? control.currentPackage() : null;
+        String foregroundPackage = canQueryForeground ? control.currentPackage() : null;
         boolean musicPlaying = mediaState.musicPlaying(foregroundPackage);
         if (!musicPlaying && notificationAccess && canQueryForeground && mediaState.audioActive()
                 && foregroundPackage == null) {
@@ -276,11 +284,12 @@ final class RingSession implements RingClient.Listener {
                 musicPlaying = mediaState.musicPlaying(current);
             }
         }
-        ContextRouter.Mode mode = ContextRouter.mode(glassesMode, musicPlaying);
-        android.util.Log.i("Xleaptic", "route mode=" + mode + " music=" + musicPlaying + " fg=" + foregroundPackage
-                + " notify=" + notificationAccess);
-        if (ContextRouter.handle(mode, musicPlaying, gesture, context, control, address)) return;
-        GestureActions.run(context, client, state == RingClient.State.READY, control, foreground, address, gesture);
+        GestureSchemes.Scene scene = ContextRouter.scene(glassesMode, musicPlaying, foregroundPackage, context);
+        GestureActions.Action action = GestureSchemes.action(context, scene, gesture);
+        android.util.Log.i("Xleaptic", "route scene=" + scene + " action=" + action + " music=" + musicPlaying
+                + " fg=" + foregroundPackage + " notify=" + notificationAccess);
+        GestureActions.runSelected(context, client, state == RingClient.State.READY, control, foreground,
+                address, gesture, scene, action, musicPlaying);
     }
 
     @Override public void onSyncResult(List<Sample> samples, boolean complete, String message) {

@@ -30,7 +30,8 @@ public final class GestureKeepAliveService extends Service {
     static final String HEARTBEAT_FILE = "guard_heartbeat";
     static final String ACTION_GUARD_RESTART = "io.github.xleaptic.action.GUARD_RESTART";
     private static final int NOTIFICATION_ID = 412;
-    private static final long HEARTBEAT_INTERVAL_MS = 20_000L;
+    private static final long HEARTBEAT_INTERVAL_MS = 60_000L;
+    private static final long HEARTBEAT_STALE_MS = 120_000L;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Runnable heartbeatTask = this::writeHeartbeat;
     private boolean receiverRegistered;
@@ -38,11 +39,18 @@ public final class GestureKeepAliveService extends Service {
         @Override public void onReceive(Context context, Intent intent) {
             String action = intent == null ? null : intent.getAction();
             if (action == null) return;
-            if (BluetoothAdapter.ACTION_STATE_CHANGED.equals(action)
-                    && intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR) != BluetoothAdapter.STATE_ON) {
-                return;
+            RingSession session = RingSession.get(GestureKeepAliveService.this);
+            if (Intent.ACTION_SCREEN_ON.equals(action) || Intent.ACTION_USER_PRESENT.equals(action)) {
+                session.setScreenInteractive(true);
+                session.kickReconnect(action);
+            } else if (Intent.ACTION_SCREEN_OFF.equals(action)) {
+                session.setScreenInteractive(false);
+            } else if (Intent.ACTION_POWER_CONNECTED.equals(action)) {
+                session.kickReconnect(action);
+            } else if (BluetoothAdapter.ACTION_STATE_CHANGED.equals(action)
+                    && intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR) == BluetoothAdapter.STATE_ON) {
+                session.kickReconnect(action);
             }
-            RingSession.get(GestureKeepAliveService.this).kickReconnect(action);
         }
     };
 
@@ -55,9 +63,10 @@ public final class GestureKeepAliveService extends Service {
         try {
             if (keep) {
                 app.startForegroundService(intent);
+                GestureWatchdog.schedule(app);
             } else {
                 app.stopService(intent);
-                GestureGuardService.stop(app);
+                GestureWatchdog.cancel(app);
             }
         } catch (RuntimeException e) {
             Log.w("Xleaptic", "gesture keepalive service update failed", e);
@@ -89,6 +98,7 @@ public final class GestureKeepAliveService extends Service {
         }
         IntentFilter filter = new IntentFilter();
         filter.addAction(Intent.ACTION_SCREEN_ON);
+        filter.addAction(Intent.ACTION_SCREEN_OFF);
         filter.addAction(Intent.ACTION_USER_PRESENT);
         filter.addAction(Intent.ACTION_POWER_CONNECTED);
         filter.addAction(BluetoothAdapter.ACTION_STATE_CHANGED);
@@ -100,7 +110,7 @@ public final class GestureKeepAliveService extends Service {
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         boolean keep = RingSession.get(this).shouldKeepGestureAlive();
         if (!keep && !wanted(this)) {
-            GestureGuardService.stop(this);
+            GestureWatchdog.cancel(this);
             stopSelf(startId);
             return START_NOT_STICKY;
         }
@@ -110,10 +120,18 @@ public final class GestureKeepAliveService extends Service {
         } else {
             startForeground(NOTIFICATION_ID, notification);
         }
+        AccessibilitySelfHeal.restoreIfNeeded(this);
         writeHeartbeat();
-        // 启动独立 :guard 守护进程；它在主进程/FGS 被清理时负责重新拉起本服务。
-        GestureGuardService.start(this);
+        // 单进程保活：用 JobScheduler 低频巡检替代独立 :guard 进程，减少内存/CPU 开销。
+        GestureWatchdog.schedule(this);
         return START_STICKY;
+    }
+
+    static boolean heartbeatFresh(Context context) {
+        File file = new File(context.getFilesDir(), HEARTBEAT_FILE);
+        if (!file.exists()) return false;
+        long age = System.currentTimeMillis() - file.lastModified();
+        return age >= 0 && age <= HEARTBEAT_STALE_MS;
     }
 
     private void writeHeartbeat() {

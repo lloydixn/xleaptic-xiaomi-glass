@@ -47,6 +47,7 @@ final class GattLink {
     private BluetoothGattDescriptor pendingCccd;
     private Runnable timer;
     private boolean serialReady;
+    private boolean highPriority = true;
 
     GattLink(Context context, Handler main, RingClient owner) {
         this.context = context.getApplicationContext();
@@ -62,6 +63,18 @@ final class GattLink {
 
     boolean hasSerial() {
         return serialReady;
+    }
+
+    /** 亮屏时用高优先级缩短连接间隔；息屏切回均衡优先级降低后台耗电。 */
+    void setTouchPriority(boolean high) {
+        highPriority = high;
+        BluetoothGatt current = gatt;
+        if (current == null) return;
+        try {
+            current.requestConnectionPriority(high
+                    ? BluetoothGatt.CONNECTION_PRIORITY_HIGH
+                    : BluetoothGatt.CONNECTION_PRIORITY_BALANCED);
+        } catch (RuntimeException ignored) {}
     }
 
     private void after(int milliseconds, Runnable task) {
@@ -173,9 +186,12 @@ final class GattLink {
                     fail("设备缺少 Leaptic 命令通道");
                     return;
                 }
-                // 手势事件对延迟敏感：请求较短连接间隔（失败时系统保持默认间隔）。
-                try { source.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH); }
-                catch (RuntimeException ignored) {}
+                // 亮屏时请求较短连接间隔保证触控灵敏；息屏为均衡间隔以降低后台耗电。
+                try {
+                    source.requestConnectionPriority(highPriority
+                            ? BluetoothGatt.CONNECTION_PRIORITY_HIGH
+                            : BluetoothGatt.CONNECTION_PRIORITY_BALANCED);
+                } catch (RuntimeException ignored) {}
                 BluetoothGattService serial = source.getService(SERIAL_SERVICE);
                 if (serial != null) {
                     serialTx = serial.getCharacteristic(SERIAL_TX);

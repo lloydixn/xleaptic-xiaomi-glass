@@ -17,15 +17,24 @@ import io.github.xleaptic.protocol.Gesture;
 
 final class GestureActions {
     enum Action {
-        NONE("不执行动作"), PLAY("播放 / 暂停"), NEXT("下一首"), PREVIOUS("上一首"),
-        LOUDER("增大媒体音量"), QUIETER("减小媒体音量"), SOUND("让手机响一声"),
-        VIBRATE_RING("让戒指震动"), SYNC("同步今天"), LAUNCH("打开指定应用"), BROADCAST("通知自动化应用"),
-        SHUTTER("相机快门"), TAP("点按屏幕"), SWIPE_UP("向上滑屏"), SWIPE_DOWN("向下滑屏"),
-        SWIPE_LEFT("向左滑屏"), SWIPE_RIGHT("向右滑屏");
+        NONE("不执行动作"),
+        PLAY("播放 / 暂停"), NEXT("下一首"), PREVIOUS("上一首"),
+        LOUDER("增大媒体音量"), QUIETER("减小媒体音量"),
+        SOUND("让手机响一声"), VIBRATE_RING("让戒指震动"), SYNC("同步今天"),
+        LAUNCH("打开指定应用"), BROADCAST("通知自动化应用"), SHUTTER("相机快门"),
+        TAP("点按屏幕"), SWIPE_UP("向上滑屏"), SWIPE_DOWN("向下滑屏"),
+        SWIPE_LEFT("向左滑屏"), SWIPE_RIGHT("向右滑屏"),
+        LIKE("点赞"), NEXT_VIDEO("下一个视频"), PREV_VIDEO("上一个视频"),
+        GLASSES_PHOTO("眼镜拍照"), GLASSES_RECORD_START("眼镜开始录像"),
+        GLASSES_RECORD_STOP("眼镜结束录像"),
+        AUTO_SWIPE_UP("播放时上一首 / 否则上滑屏幕"),
+        AUTO_SWIPE_DOWN("播放时下一首 / 否则下滑屏幕");
 
         final String label;
         Action(String label) { this.label = label; }
     }
+
+    private GestureActions() {}
 
     static SharedPreferences preferences(Context context) {
         return context.getSharedPreferences("gesture_actions", Context.MODE_PRIVATE);
@@ -35,72 +44,108 @@ final class GestureActions {
         return prefs.getBoolean(address + ".enabled", false);
     }
 
-    static Action action(SharedPreferences prefs, String key) {
-        return Action.valueOf(prefs.getString(key, Action.NONE.name()));
+    private static void toast(Context context, String text) {
+        Toast.makeText(context, text, Toast.LENGTH_SHORT).show();
     }
 
-    static void run(Context context, RingClient ring, boolean ready, RingControlService service,
-                    Activity foreground, String address, Gesture gesture) {
-        SharedPreferences prefs = preferences(context);
-        String key = address + "." + gesture;
-        Action selected = action(prefs, key);
-        String arg = prefs.getString(key + ".argument", null);
+    static void runSelected(Context context, RingClient ring, boolean ready, RingControlService service,
+                            Activity foreground, String address, Gesture gesture,
+                            GestureSchemes.Scene scene, Action selected, boolean musicPlaying) {
+        if (selected == null) return;
+        String key = GestureSchemes.key(scene, gesture);
+        String arg = GestureSchemes.argument(context, scene, gesture);
+        int x = GestureSchemes.coordinate(context, scene, gesture, "x", 50);
+        int y = GestureSchemes.coordinate(context, scene, gesture, "y", 50);
         try {
             switch (selected) {
                 case NONE: break;
                 case PLAY: media(context, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE); break;
                 case NEXT: media(context, KeyEvent.KEYCODE_MEDIA_NEXT); break;
                 case PREVIOUS: media(context, KeyEvent.KEYCODE_MEDIA_PREVIOUS); break;
-                case LOUDER: case QUIETER:
-                    context.getSystemService(AudioManager.class).adjustStreamVolume(AudioManager.STREAM_MUSIC,
+                case LOUDER: case QUIETER: {
+                    AudioManager audio = context.getSystemService(AudioManager.class);
+                    if (audio != null) audio.adjustStreamVolume(AudioManager.STREAM_MUSIC,
                             selected == Action.LOUDER ? AudioManager.ADJUST_RAISE : AudioManager.ADJUST_LOWER,
                             AudioManager.FLAG_SHOW_UI);
                     break;
-                case SOUND:
-                    sound(context);
-                    break;
+                }
+                case SOUND: sound(context); break;
                 case VIBRATE_RING: case SYNC:
-                    if (!ready) Toast.makeText(context, "戒指正忙，请稍后再试", Toast.LENGTH_SHORT).show();
-                    else if (selected == Action.SYNC) ring.sync(1);
-                    else ring.findRing();
+                    if (!ready) toast(context, "戒指正忙，请稍后再试");
+                    else if (ring != null) {
+                        if (selected == Action.SYNC) ring.sync(1);
+                        else ring.findRing();
+                    }
                     break;
-                case LAUNCH:
+                case LAUNCH: {
                     boolean canLaunchFromUi = foreground != null && foreground.hasWindowFocus();
                     if (!canLaunchFromUi && service == null) {
-                        Toast.makeText(context, "请返回 " + context.getString(R.string.app_name)
-                                        + " 或开启 " + context.getString(R.string.ring_control_label),
-                                Toast.LENGTH_SHORT).show();
+                        toast(context, "请返回 " + context.getString(R.string.app_name)
+                                + " 或开启 " + context.getString(R.string.ring_control_label));
                         break;
                     }
                     Intent launch = arg == null ? null : context.getPackageManager().getLaunchIntentForPackage(arg);
-                    if (launch == null) Toast.makeText(context, "找不到所选应用", Toast.LENGTH_SHORT).show();
+                    if (launch == null) toast(context, "找不到所选应用");
                     else if (canLaunchFromUi) foreground.startActivity(launch);
                     else service.openApp(launch);
                     break;
+                }
                 case BROADCAST:
                     if (arg != null) context.sendBroadcast(new Intent("io.github.xleaptic.action.RING_GESTURE")
                             .setPackage(arg).putExtra("gesture", gesture.name()));
                     break;
+                case GLASSES_PHOTO:
+                    ContextRouter.broadcast(context, Gesture.DOUBLE_TAP);
+                    break;
+                case GLASSES_RECORD_START:
+                    ContextRouter.broadcast(context, Gesture.TRIPLE_TAP);
+                    break;
+                case GLASSES_RECORD_STOP:
+                    ContextRouter.broadcast(context, Gesture.LONG_PRESS);
+                    break;
+                case AUTO_SWIPE_UP:
+                    if (musicPlaying) media(context, KeyEvent.KEYCODE_MEDIA_PREVIOUS);
+                    else swipeOrMedia(context, service, true);
+                    break;
+                case AUTO_SWIPE_DOWN:
+                    if (musicPlaying) media(context, KeyEvent.KEYCODE_MEDIA_NEXT);
+                    else swipeOrMedia(context, service, false);
+                    break;
+                case NEXT_VIDEO:
+                    swipeOrMedia(context, service, true);
+                    break;
+                case PREV_VIDEO:
+                    swipeOrMedia(context, service, false);
+                    break;
+                case LIKE:
+                    if (service != null && service.doubleTapCenter()) break;
+                    if (foreground != null) toast(context, "请先开启 " + context.getString(R.string.ring_control_label) + " 后再双击点赞");
+                    break;
                 case SHUTTER: case TAP: case SWIPE_UP: case SWIPE_DOWN: case SWIPE_LEFT: case SWIPE_RIGHT:
-                    if (service != null) service.touch(selected, arg, prefs.getInt(key + ".x", 50), prefs.getInt(key + ".y", 50));
-                    else if (foreground != null) Toast.makeText(context,
-                            "请先在系统设置中开启 " + context.getString(R.string.ring_control_label),
-                            Toast.LENGTH_SHORT).show();
+                    if (service != null) service.touch(selected, arg, x, y);
+                    else if (foreground != null) toast(context,
+                            "请先在系统设置中开启 " + context.getString(R.string.ring_control_label));
                     break;
             }
         } catch (RuntimeException e) {
-            Toast.makeText(context, "手势动作失败 · " + e.getMessage(), Toast.LENGTH_SHORT).show();
+            toast(context, "手势动作失败 · " + e.getMessage());
         }
+    }
+
+    private static void swipeOrMedia(Context context, RingControlService service, boolean up) {
+        if (service != null && service.isUnlocked() && service.swipeScreen(up)) return;
+        media(context, up ? KeyEvent.KEYCODE_MEDIA_PREVIOUS : KeyEvent.KEYCODE_MEDIA_NEXT);
     }
 
     static void media(Context context, int key) {
         AudioManager audio = context.getSystemService(AudioManager.class);
+        if (audio == null) return;
         long now = SystemClock.uptimeMillis();
         audio.dispatchMediaKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_DOWN, key, 0));
         audio.dispatchMediaKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_UP, key, 0));
     }
 
-    /** 让手机响一声（日常态三击）。 */
+    /** 让手机响一声。 */
     static void sound(Context context) {
         ToneGenerator tone = new ToneGenerator(AudioManager.STREAM_MUSIC, 80);
         tone.startTone(ToneGenerator.TONE_PROP_BEEP2, 600);

@@ -184,6 +184,10 @@ public final class RingClient {
         connect(address);
     }
 
+    public void setTouchPriority(boolean high) {
+        link.setTouchPriority(high);
+    }
+
     public void connect(String address) {
         if (state == State.SYNCING) return;
         clearPendingGestures();
