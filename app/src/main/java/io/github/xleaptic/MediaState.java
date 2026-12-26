@@ -10,6 +10,7 @@ import android.media.session.PlaybackState;
 import android.os.Build;
 import android.provider.Settings;
 import android.text.TextUtils;
+import android.util.Log;
 import android.view.KeyEvent;
 
 import java.util.ArrayList;
@@ -43,24 +44,48 @@ final class MediaState {
             "aweme", "douyin", "kuaishou", "bilibili", "xiaohongshu", "xingin", "weibo",
             "tiktok", "reels", "shortvideo", "kuaikan", "zhihu", "toutiao", "youtube"
     };
-    /** 常见短视频/短剧/信息流 App（含 Google Play 国际版与主要第三方客户端）。 */
+    /** 短视频/短剧/信息流/视频 App（含国内、Google Play 国际版及主要变体）；只存包名字符串，不增加图标或资源，包体开销约 1–2KB。 */
     private static final Set<String> SHORT_VIDEO_PACKAGES = new HashSet<>(Arrays.asList(
+            // 抖音系 / TikTok
             "com.ss.android.ugc.aweme", "com.ss.android.ugc.aweme.lite", "com.ss.android.ugc.aweme.hd",
             "com.ss.android.ugc.live", "com.ss.android.ugc.trill", "com.zhiliaoapp.musically",
-            "com.zhiliaoapp.musically.go", "com.smile.gifmaker", "com.kuaishou.nebula",
+            "com.zhiliaoapp.musically.go", "com.zhiliaoapp.musically.lite",
+            // 快手 / 快手极速版
+            "com.smile.gifmaker", "com.kuaishou.nebula",
+            // Bilibili 系列 / 概念版 / 国际版 / 第三方
             "tv.danmaku.bili", "tv.danmaku.bilibilihd", "com.bilibili.app.in", "com.bilibili.app.blue",
-            "com.bilibili.app.bili", "com.phoenix.read", "com.xingin.xhs", "com.xingin.xhs.lite",
-            "com.coolapk.market", "com.coolapk.market.lite", "com.sina.weibo", "com.weico.international",
-            "com.baidu.tieba", "com.baidu.tieba.mini", "com.zhihu.android", "com.zhihu.android.lite",
-            "com.ss.android.article.news", "com.ss.android.article.lite", "com.ss.android.article.video",
-            "com.google.android.youtube", "com.google.android.youtube.tv", "com.pilipili.app",
-            "com.pilipili", "com.xiaoma.pilipili", "com.kuaikan.comic", "com.kuaikan.comic.lite"
+            "com.bilibili.app.bili", "com.bilibili.app.bilibili", "com.pilipili.app", "com.pilipili",
+            "com.xiaoma.pilipili", "com.pilipili.pilipili",
+            // 红果短剧及短剧变体
+            "com.phoenix.read", "com.phoenix.read.lite", "com.phoenix.read.hd",
+            "com.hongguo.shortplay", "com.hongguo.read", "com.hongguoduanju",
+            // 小红书 / 酷安 / 微博 / 贴吧 / 知乎 / 头条 / 西瓜
+            "com.xingin.xhs", "com.xingin.xhs.lite", "com.coolapk.market", "com.coolapk.market.lite",
+            "com.sina.weibo", "com.weico.international", "com.baidu.tieba", "com.baidu.tieba.mini",
+            "com.zhihu.android", "com.zhihu.android.lite", "com.ss.android.article.news",
+            "com.ss.android.article.lite", "com.ss.android.article.video",
+            // 微视 / 好看视频 / 皮皮虾 / 最右 / 美拍 / 快看
+            "com.tencent.weishi", "com.baidu.haokan", "com.sup.android.superb",
+            "cn.xiaochuankeji.tieba", "com.meitu.meipaimv", "com.kuaikan.comic", "com.kuaikan.comic.lite",
+            // 长视频平台的短视频 / 信息流入口
+            "com.tencent.qqlive", "com.qiyi.video", "com.youku.phone", "com.hunantv.imgo.activity",
+            "com.tencent.news", "com.netease.newsreader.activity", "com.ifeng.news2",
+            // Google Play 海外版 / 国际版短视频与视频信息流
+            "com.google.android.youtube", "com.google.android.youtube.tv",
+            "com.google.android.apps.youtube.mango", "com.google.android.apps.youtube.kids",
+            "com.instagram.android", "com.instagram.lite", "com.facebook.katana", "com.facebook.lite",
+            "com.snapchat.android", "com.twitter.android", "com.reddit.frontpage", "com.pinterest",
+            "com.kwai.video", "com.kwai.video.lite", "com.kwai.kuaishou.video.lite",
+            "video.like", "sg.bigo.live", "co.triller.droid", "com.clapper.app",
+            "com.vimeo.android.videoapp", "com.dailymotion.dailymotion", "com.rumble.battles"
     ));
     private static final String[] SHORT_VIDEO_HINTS = {
-            "aweme", "douyin", "tiktok", "trill", "musically", "kuaishou", "gifmaker", "bilibili",
-            "bili", "pilipili", "xiaohongshu", "xingin", "coolapk", "weibo", "tieba", "zhihu",
-            "toutiao", "article.news", "article.video", "phoenix.read", "hongguo", "duanju",
-            "shortplay", "shortdrama", "kuaikan", "youtube", "reels", "shortvideo"
+            "aweme", "douyin", "tiktok", "trill", "musically", "kuaishou", "gifmaker", "kwai",
+            "bilibili", "bili", "pilipili", "xiaohongshu", "xingin", "coolapk", "weibo", "tieba",
+            "zhihu", "toutiao", "article.news", "article.video", "xigua", "phoenix", "hongguo",
+            "duanju", "shortplay", "shortdrama", "kuaikan", "weishi", "haokan", "pipixia", "superb",
+            "meipai", "youtube", "reels", "shortvideo", "instagram", "facebook", "snapchat",
+            "twitter", "reddit", "pinterest", "likee", "bigo", "vimeo", "dailymotion", "rumble"
     };
     private static MediaState instance;
 
@@ -190,31 +215,47 @@ final class MediaState {
 
     /**
      * 直接通过 MediaController 的 TransportControls 控制音乐。
-     * 比 AudioManager.dispatchMediaKeyEvent 更可靠，尤其是网易云等 App 冷启动/通知栏播放器刚出现时。
+     * 选择优先级：前台音乐 App > 后台正在播放的音乐 > 最近通过手势打开的音乐 App。
+     * 只有控制器 PlaybackState 明确声明支持对应动作时才使用 TransportControls；
+     * 不支持时返回 false，让调用方回退到系统媒体键（兼容 Apple Music、汽水音乐等自定义播放器）。
      */
-    boolean controlMedia(int keyCode, String preferredPackage) {
+    boolean controlMedia(int keyCode, String foregroundPackage, String preferredPackage) {
         List<MediaController> controllers = activeControllers();
         if (controllers == null || controllers.isEmpty()) return false;
+        String foregroundMusic = foregroundPackage != null && isMusicPackage(foregroundPackage)
+                ? foregroundPackage : null;
         MediaController best = null;
         int bestScore = -1;
         for (MediaController controller : controllers) {
             String pkg = controller.getPackageName();
             if (!isMusicPackage(pkg)) continue;
-            int score = 0;
-            if (preferredPackage != null && preferredPackage.equalsIgnoreCase(pkg)) score += 4;
             PlaybackState state = controller.getPlaybackState();
-            if (state != null && state.getState() == PlaybackState.STATE_PLAYING) score += 2;
+            int score = 0;
+            if (foregroundMusic != null && foregroundMusic.equalsIgnoreCase(pkg)) score += 12;
+            if (preferredPackage != null && preferredPackage.equalsIgnoreCase(pkg)) score += 4;
+            if (state != null && state.getState() == PlaybackState.STATE_PLAYING) score += 6;
+            // 支持目标动作的控制器优先；即使某控制器不支持动作，也先按前台/播放状态选主控制器，再决定回退。
+            if (state != null && supportsMediaAction(state, keyCode)) score += 2;
             if (score > bestScore) {
                 bestScore = score;
                 best = controller;
             }
         }
         if (best == null || best.getTransportControls() == null) return false;
+        PlaybackState chosenState = best.getPlaybackState();
+        if (!supportsMediaAction(chosenState, keyCode)) {
+            Log.i("Xleaptic", "media transport unsupported pkg=" + best.getPackageName()
+                    + " key=" + keyCode + " actions=" + (chosenState == null ? 0 : chosenState.getActions()));
+            return false;
+        }
         try {
+            Log.i("Xleaptic", "media transport pkg=" + best.getPackageName() + " key=" + keyCode
+                    + " actions=" + chosenState.getActions() + " state=" + chosenState.getState());
             MediaController.TransportControls controls = best.getTransportControls();
             if (keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) {
                 PlaybackState state = best.getPlaybackState();
-                if (state != null && state.getState() == PlaybackState.STATE_PLAYING) controls.pause();
+                boolean playing = state != null && state.getState() == PlaybackState.STATE_PLAYING;
+                if (playing) controls.pause();
                 else controls.play();
             } else if (keyCode == KeyEvent.KEYCODE_MEDIA_NEXT) {
                 controls.skipToNext();
@@ -231,6 +272,39 @@ final class MediaState {
         } catch (RuntimeException e) {
             return false;
         }
+    }
+
+    /** Apple Music Android 的 MediaController 可能声明支持 skip 但 TransportControls 实际无效，切歌优先走系统媒体键。 */
+    static boolean prefersMediaKeySkip(String pkg) {
+        return pkg != null && "com.apple.android.music".equalsIgnoreCase(pkg);
+    }
+
+    private static boolean supportsMediaAction(PlaybackState state, int keyCode) {
+        if (state == null) return false;
+        return supportsMediaAction(state.getActions(), state.getState(), keyCode);
+    }
+
+    /** 判断控制器声明的 PlaybackState actions 是否支持目标媒体键；不支持时回退系统媒体键。 */
+    static boolean supportsMediaAction(long actions, int stateCode, int keyCode) {
+        if (actions == 0) return false;
+        if (keyCode == KeyEvent.KEYCODE_MEDIA_NEXT) {
+            return (actions & PlaybackState.ACTION_SKIP_TO_NEXT) != 0;
+        }
+        if (keyCode == KeyEvent.KEYCODE_MEDIA_PREVIOUS) {
+            return (actions & PlaybackState.ACTION_SKIP_TO_PREVIOUS) != 0;
+        }
+        if (keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) {
+            boolean playing = stateCode == PlaybackState.STATE_PLAYING;
+            return (actions & PlaybackState.ACTION_PLAY_PAUSE) != 0
+                    || (actions & (playing ? PlaybackState.ACTION_PAUSE : PlaybackState.ACTION_PLAY)) != 0;
+        }
+        if (keyCode == KeyEvent.KEYCODE_MEDIA_PLAY) {
+            return (actions & (PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PLAY_PAUSE)) != 0;
+        }
+        if (keyCode == KeyEvent.KEYCODE_MEDIA_PAUSE) {
+            return (actions & (PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE)) != 0;
+        }
+        return false;
     }
 
     /** 有通知使用权但媒体会话缺失/过期时的判定；foregroundPackage 为空表示需要调用方再补查一次。 */

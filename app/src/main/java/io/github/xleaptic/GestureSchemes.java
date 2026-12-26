@@ -13,8 +13,9 @@ import io.github.xleaptic.protocol.Gesture;
 final class GestureSchemes {
     enum Scene {
         GLASSES("glasses", "小米 AI 眼镜专属触控", "眼镜已连接时生效"),
-        MUSIC("daily_music", "日常 · 音乐控制", "音乐播放或音乐 App 在前台"),
-        SHORT_VIDEO("daily_shortvideo", "日常 · 短视频控制", "短视频 App 在前台");
+        MUSIC("daily_music", "日常 · 音乐控制", "音乐 App 在前台，或用户作用域命中音乐方案"),
+        SHORT_VIDEO("daily_shortvideo", "日常 · 短视频控制", "短视频/信息流 App 在前台，或用户作用域命中视频方案"),
+        DESKTOP("desktop", "桌面方案", "系统桌面且没有音乐播放会话（播放或暂停）");
 
         final String id, label, condition;
         Scene(String id, String label, String condition) {
@@ -162,8 +163,23 @@ final class GestureSchemes {
                     case SWIPE_DOWN: return Action.PREV_VIDEO;
                 }
                 break;
+            case DESKTOP:
+                // 桌面方案 6 个手势均可由用户绑定为「打开指定应用」，默认不执行动作。
+                return Action.NONE;
         }
         return Action.NONE;
+    }
+
+    static String gestureLabel(Gesture gesture) {
+        switch (gesture) {
+            case SWIPE_UP: return "上滑";
+            case SWIPE_DOWN: return "下滑";
+            case SINGLE_TAP: return "单击";
+            case DOUBLE_TAP: return "双击";
+            case TRIPLE_TAP: return "三击";
+            case LONG_PRESS: return "长按";
+            default: return gesture.name();
+        }
     }
 
     static String summary(Context context, Scene scene) {
@@ -180,6 +196,16 @@ final class GestureSchemes {
                 return "双击 " + label(context, scene, Gesture.DOUBLE_TAP)
                         + " · 上滑 " + label(context, scene, Gesture.SWIPE_UP)
                         + " · 下滑 " + label(context, scene, Gesture.SWIPE_DOWN);
+            case DESKTOP: {
+                StringBuilder summary = new StringBuilder();
+                for (Gesture gesture : Gesture.values()) {
+                    Action action = action(context, scene, gesture);
+                    if (action == Action.NONE) continue;
+                    if (summary.length() > 0) summary.append(" · ");
+                    summary.append(gestureLabel(gesture)).append(' ').append(label(context, scene, gesture));
+                }
+                return summary.length() == 0 ? "6 个手势均可绑定打开指定应用" : summary.toString();
+            }
         }
         return "";
     }

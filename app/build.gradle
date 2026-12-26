@@ -11,8 +11,8 @@ android {
         applicationId = 'io.github.xleaptic'
         minSdk = 26
         targetSdk = 37
-        versionCode = 304
-        versionName = '0.3.4'
+        versionCode = 309
+        versionName = '0.3.9'
     }
 
     compileOptions {

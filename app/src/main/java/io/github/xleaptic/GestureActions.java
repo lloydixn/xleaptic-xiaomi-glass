@@ -46,7 +46,18 @@ final class GestureActions {
             recentMusicPackage = pkg;
             recentMusicAt = SystemClock.elapsedRealtime();
         }
-        if (service != null) service.invalidateForegroundCache();
+        if (service != null && pkg != null) service.noteLaunchedPackage(pkg);
+    }
+
+    /** 打开/切换到音乐 App 的瞬间开始 15 秒会话预热窗口，期间媒体控制器未就绪会自动重试。 */
+    static void noteForegroundPackage(String pkg) {
+        if (pkg != null && MediaState.isMusicPackage(pkg)) {
+            long now = SystemClock.elapsedRealtime();
+            if (!pkg.equals(recentMusicPackage) || now - recentMusicAt >= RECENT_LAUNCH_MS) {
+                recentMusicPackage = pkg;
+                recentMusicAt = now;
+            }
+        }
     }
 
     private static String preferredMusicPackage(String foregroundPackage) {
@@ -74,16 +85,15 @@ final class GestureActions {
                             GestureSchemes.Scene scene, Action selected, boolean musicPlaying,
                             String foregroundPackage) {
         if (selected == null) return;
-        String preferred = preferredMusicPackage(foregroundPackage);
         String arg = GestureSchemes.argument(context, scene, gesture);
         int x = GestureSchemes.coordinate(context, scene, gesture, "x", 50);
         int y = GestureSchemes.coordinate(context, scene, gesture, "y", 50);
         try {
             switch (selected) {
                 case NONE: break;
-                case PLAY: media(context, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, preferred); break;
-                case NEXT: media(context, KeyEvent.KEYCODE_MEDIA_NEXT, preferred); break;
-                case PREVIOUS: media(context, KeyEvent.KEYCODE_MEDIA_PREVIOUS, preferred); break;
+                case PLAY: media(context, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, foregroundPackage); break;
+                case NEXT: media(context, KeyEvent.KEYCODE_MEDIA_NEXT, foregroundPackage); break;
+                case PREVIOUS: media(context, KeyEvent.KEYCODE_MEDIA_PREVIOUS, foregroundPackage); break;
                 case LOUDER: case QUIETER: {
                     AudioManager audio = context.getSystemService(AudioManager.class);
                     if (audio != null) audio.adjustStreamVolume(AudioManager.STREAM_MUSIC,
@@ -131,18 +141,18 @@ final class GestureActions {
                     ContextRouter.broadcast(context, Gesture.LONG_PRESS);
                     break;
                 case AUTO_SWIPE_UP:
-                    if (musicPlaying) media(context, KeyEvent.KEYCODE_MEDIA_PREVIOUS, preferred);
-                    else swipeOrMedia(context, service, true, preferred);
+                    if (musicPlaying) media(context, KeyEvent.KEYCODE_MEDIA_PREVIOUS, foregroundPackage);
+                    else swipeOrMedia(context, service, true, foregroundPackage);
                     break;
                 case AUTO_SWIPE_DOWN:
-                    if (musicPlaying) media(context, KeyEvent.KEYCODE_MEDIA_NEXT, preferred);
-                    else swipeOrMedia(context, service, false, preferred);
+                    if (musicPlaying) media(context, KeyEvent.KEYCODE_MEDIA_NEXT, foregroundPackage);
+                    else swipeOrMedia(context, service, false, foregroundPackage);
                     break;
                 case NEXT_VIDEO:
-                    swipeOrMedia(context, service, true, preferred);
+                    swipeOrMedia(context, service, true, foregroundPackage);
                     break;
                 case PREV_VIDEO:
-                    swipeOrMedia(context, service, false, preferred);
+                    swipeOrMedia(context, service, false, foregroundPackage);
                     break;
                 case LIKE:
                     if (service != null && service.doubleTapCenter()) break;
@@ -159,9 +169,9 @@ final class GestureActions {
         }
     }
 
-    private static void swipeOrMedia(Context context, RingControlService service, boolean up, String preferred) {
+    private static void swipeOrMedia(Context context, RingControlService service, boolean up, String foregroundPackage) {
         if (service != null && service.isUnlocked() && service.swipeScreen(up)) return;
-        media(context, up ? KeyEvent.KEYCODE_MEDIA_PREVIOUS : KeyEvent.KEYCODE_MEDIA_NEXT, preferred);
+        media(context, up ? KeyEvent.KEYCODE_MEDIA_PREVIOUS : KeyEvent.KEYCODE_MEDIA_NEXT, foregroundPackage);
     }
 
     /**
@@ -170,25 +180,34 @@ final class GestureActions {
      */
     static void media(Context context, int key, String foregroundPackage) {
         String preferred = preferredMusicPackage(foregroundPackage);
-        if (MediaState.get(context).controlMedia(key, preferred)) return;
+        boolean skipKey = key == KeyEvent.KEYCODE_MEDIA_NEXT || key == KeyEvent.KEYCODE_MEDIA_PREVIOUS;
+        String target = foregroundPackage != null && MediaState.isMusicPackage(foregroundPackage)
+                ? foregroundPackage : preferred;
+        if (skipKey && MediaState.prefersMediaKeySkip(target)) {
+            android.util.Log.i("Xleaptic", "media key skip pkg=" + target + " key=" + key);
+            dispatchMediaKey(context, key);
+            return;
+        }
+        if (MediaState.get(context).controlMedia(key, foregroundPackage, preferred)) return;
         boolean recentMusicLaunch = preferred != null && MediaState.isMusicPackage(preferred)
                 && recentMusicPackage != null && preferred.equals(recentMusicPackage)
                 && SystemClock.elapsedRealtime() - recentMusicAt < RECENT_LAUNCH_MS;
         if (recentMusicLaunch) {
-            retryMusicControl(context.getApplicationContext(), key, preferred, 0);
+            retryMusicControl(context.getApplicationContext(), key, foregroundPackage, preferred, 0);
             return;
         }
         dispatchMediaKey(context, key);
     }
 
-    private static void retryMusicControl(Context context, int key, String preferred, int attempt) {
+    private static void retryMusicControl(Context context, int key, String foregroundPackage,
+                                          String preferred, int attempt) {
         if (attempt >= RETRY_DELAYS_MS.length) {
             dispatchMediaKey(context, key);
             return;
         }
         new Handler(Looper.getMainLooper()).postDelayed(() -> {
-            if (MediaState.get(context).controlMedia(key, preferred)) return;
-            retryMusicControl(context, key, preferred, attempt + 1);
+            if (MediaState.get(context).controlMedia(key, foregroundPackage, preferred)) return;
+            retryMusicControl(context, key, foregroundPackage, preferred, attempt + 1);
         }, RETRY_DELAYS_MS[attempt]);
     }
 
@@ -196,8 +215,8 @@ final class GestureActions {
         AudioManager audio = context.getSystemService(AudioManager.class);
         if (audio == null) return;
         long now = SystemClock.uptimeMillis();
-        audio.dispatchMediaKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_DOWN, key, 0));
-        audio.dispatchMediaKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_UP, key, 0));
+        audio.dispatchMediaKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_DOWN, key, 0, KeyEvent.FLAG_FROM_SYSTEM));
+        audio.dispatchMediaKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_UP, key, 0, KeyEvent.FLAG_FROM_SYSTEM));
     }
 
     /** 让手机响一声。 */

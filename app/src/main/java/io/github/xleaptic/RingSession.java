@@ -272,26 +272,31 @@ final class RingSession implements RingClient.Listener {
         }
         boolean canQueryForeground = control != null;
         String foregroundPackage = canQueryForeground ? control.currentPackage() : null;
-        boolean needMusicState = ContextRouter.requiresMusicState(glassesMode, foregroundPackage, context);
+        GestureActions.noteForegroundPackage(foregroundPackage);
+        SchemeScope.Match scope = SchemeScope.match(context, foregroundPackage);
+        boolean needMusicState = ContextRouter.requiresMusicState(glassesMode, scope, context);
         boolean notificationAccess = false;
-        boolean musicPlaying = false;
+        MediaState.Kind musicKind = MediaState.Kind.NONE;
         if (needMusicState) {
             notificationAccess = mediaState.hasNotificationAccess();
-            musicPlaying = mediaState.musicPlaying(foregroundPackage);
-            if (!musicPlaying && notificationAccess && canQueryForeground && mediaState.audioActive()
-                    && foregroundPackage == null) {
+            musicKind = mediaState.musicKind(foregroundPackage);
+            if (musicKind == MediaState.Kind.NONE && notificationAccess && canQueryForeground
+                    && mediaState.audioActive() && foregroundPackage == null) {
                 // 通知使用权已授权但 MediaSession 列表为空/过期，且系统音频仍在播放时，
                 // 懒查询一次前台包名，避免把短视频声音误判为音乐，同时修复长时间休眠后切歌失效。
                 String current = control.currentPackage();
                 if (current != null) {
                     foregroundPackage = current;
-                    musicPlaying = mediaState.musicPlaying(current);
+                    musicKind = mediaState.musicKind(current);
                 }
             }
         }
-        GestureSchemes.Scene scene = ContextRouter.scene(glassesMode, musicPlaying, foregroundPackage, context);
+        boolean musicPlaying = musicKind == MediaState.Kind.PLAYING;
+        boolean musicSessionActive = musicKind != MediaState.Kind.NONE;
+        GestureSchemes.Scene scene = ContextRouter.scene(glassesMode, musicPlaying, musicSessionActive,
+                foregroundPackage, context, scope);
         GestureActions.Action action = GestureSchemes.action(context, scene, gesture);
-        android.util.Log.i("Xleaptic", "route scene=" + scene + " action=" + action + " music=" + musicPlaying
+        android.util.Log.i("Xleaptic", "route scene=" + scene + " action=" + action + " music=" + musicKind
                 + " fg=" + foregroundPackage + " notify=" + notificationAccess);
         GestureActions.runSelected(context, client, state == RingClient.State.READY, control, foreground,
                 address, gesture, scene, action, musicPlaying, foregroundPackage);

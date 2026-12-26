@@ -7,7 +7,9 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.provider.MediaStore;
+import android.text.Editable;
 import android.text.InputType;
+import android.text.TextWatcher;
 import android.view.Gravity;
 import android.widget.Button;
 import android.widget.EditText;
@@ -19,9 +21,11 @@ import android.widget.TextView;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 import io.github.xleaptic.ble.RingClient;
@@ -262,26 +266,81 @@ final class GesturePanel {
     private void pickApp(Gesture gesture, Action selected) {
         if (editingScene == null) return;
         boolean camera = selected == Action.SHUTTER;
-        Intent intent = camera ? new Intent(MediaStore.ACTION_IMAGE_CAPTURE)
-                : new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
-        PackageManager pm = activity.getPackageManager();
-        Map<String, String> apps = new LinkedHashMap<>();
-        pm.queryIntentActivities(intent, camera ? PackageManager.MATCH_DEFAULT_ONLY : 0).stream()
-                .sorted(new ResolveInfo.DisplayNameComparator(pm)).forEachOrdered(app ->
-                        apps.putIfAbsent(app.activityInfo.packageName, app.loadLabel(pm).toString()));
+        List<InstalledApps.Entry> apps = camera ? InstalledApps.camera(activity) : InstalledApps.launchable(activity);
         if (apps.isEmpty()) {
             toast(camera ? "未找到支持系统拍照的相机应用" : "未找到可打开的应用");
             return;
         }
-        String[] packages = apps.keySet().toArray(new String[0]);
-        String[] names = apps.values().toArray(new String[0]);
-        editor = new AlertDialog.Builder(activity).setTitle(camera ? "选择相机应用" : "选择要打开的应用")
-                .setItems(names, (dialog, i) -> {
-                    if (camera) pickPosition(gesture, selected, packages[i], names[i]);
-                    else saveScene(gesture, selected, packages[i], "打开 " + names[i], null, null);
-                })
-                .setNegativeButton("取消", null).show();
-        editor.setOnDismissListener(dialog -> editor = null);
+        final Gesture targetGesture = gesture;
+        final Action targetAction = selected;
+        final InstalledApps.Entry[] chosen = { null };
+        final Button[] confirmButton = { null };
+        final TextView[] feedback = { null };
+        LinearLayout form = ui.col(); ui.pad(form, 20, 8);
+        EditText search = new EditText(activity);
+        search.setHint(camera ? "搜索相机应用名称或包名" : "搜索应用名称或包名");
+        search.setSingleLine(true);
+        search.setInputType(InputType.TYPE_CLASS_TEXT);
+        form.addView(search);
+        ui.gap(form, 4);
+        feedback[0] = ui.text("请选择应用；选中后颜色加深，再点击「确认」生效", 12, Ui.MUTED, false);
+        form.addView(feedback[0]);
+        ui.gap(form, 6);
+        ScrollView scroll = new ScrollView(activity);
+        LinearLayout rows = ui.col();
+        scroll.addView(rows);
+        form.addView(scroll, new LinearLayout.LayoutParams(-1, ui.dp(360)));
+        final Consumer<InstalledApps.Entry>[] pickRef = new Consumer[1];
+        Consumer<InstalledApps.Entry> onPick = entry -> {
+            chosen[0] = entry;
+            renderAppPickerRows(rows, apps, search.getText() == null ? "" : search.getText().toString(), chosen[0], pickRef[0]);
+            feedback[0].setText("已选择：" + entry.label + "（" + entry.pkg + "），点击「确认」生效");
+            feedback[0].setTextColor(Ui.GREEN);
+            if (confirmButton[0] != null) ui.enable(confirmButton[0], true);
+        };
+        pickRef[0] = onPick;
+        renderAppPickerRows(rows, apps, "", null, onPick);
+        search.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
+                renderAppPickerRows(rows, apps, s == null ? "" : s.toString(), chosen[0], onPick);
+            }
+            @Override public void afterTextChanged(Editable s) {}
+        });
+        AlertDialog dialog = new AlertDialog.Builder(activity).setTitle(camera ? "选择相机应用" : "选择要打开的应用")
+                .setView(form).setPositiveButton("确认", null).setNegativeButton("取消", null).show();
+        confirmButton[0] = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+        ui.enable(confirmButton[0], false);
+        confirmButton[0].setOnClickListener(v -> {
+            if (chosen[0] == null) {
+                toast("请先选择应用");
+                return;
+            }
+            InstalledApps.Entry picked = chosen[0];
+            dialog.dismiss();
+            if (camera) pickPosition(targetGesture, targetAction, picked.pkg, picked.label);
+            else saveScene(targetGesture, targetAction, picked.pkg, "打开 " + picked.label, null, null);
+        });
+        editor = dialog;
+        editor.setOnDismissListener(d -> editor = null);
+    }
+
+    private void renderAppPickerRows(LinearLayout rows, List<InstalledApps.Entry> apps, String query,
+                                     InstalledApps.Entry selected, Consumer<InstalledApps.Entry> onPick) {
+        rows.removeAllViews();
+        final Consumer<InstalledApps.Entry> callback = onPick != null ? onPick : entry -> {};
+        String q = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
+        int shown = 0;
+        for (InstalledApps.Entry entry : apps) {
+            if (!q.isEmpty() && !entry.label.toLowerCase(Locale.ROOT).contains(q)
+                    && !entry.pkg.toLowerCase(Locale.ROOT).contains(q)) continue;
+            boolean isSelected = selected != null && selected.pkg.equals(entry.pkg);
+            Button row = ui.button(entry.label + "\n" + entry.pkg, isSelected, () -> callback.accept(entry));
+            row.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+            rows.addView(row); ui.gap(rows, 4);
+            shown++;
+        }
+        if (shown == 0) rows.addView(ui.text("未找到匹配应用，请更换关键词", 14, Ui.MUTED, false));
     }
 
     private void pickPosition(Gesture gesture, Action selected, String cameraPackage, String cameraName) {

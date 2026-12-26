@@ -233,6 +233,7 @@ public final class MainActivity extends Activity {
         ui.section(content, "戒指设置");
         action("监测项目与频率", ready(), false, this::monitorSettings);
         action("手势与动作", ready(), false, () -> gestures.open());
+        action("方案作用域", true, false, () -> startActivity(new Intent(this, SchemeScopeActivity.class)));
         action("其他设置", true, false, () -> startActivity(new Intent(this, OtherSettingsActivity.class)));
         action("转发手势到电脑", true, false, () -> relayDialog.show(prefs.getString("pc_relay_host", "")));
         if (session.forwardsToPc()) content.addView(ui.text(session.relayStatus(), 14, Ui.MUTED, false));

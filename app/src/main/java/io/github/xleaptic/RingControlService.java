@@ -116,6 +116,7 @@ public final class RingControlService extends AccessibilityService {
                 && type != AccessibilityEvent.TYPE_WINDOWS_CHANGED) return;
         CharSequence name = event.getPackageName();
         if (name != null) rememberPackage(name.toString());
+        else invalidateForegroundCache();
     }
 
     private void rememberPackage(String pkg) {
@@ -128,12 +129,19 @@ public final class RingControlService extends AccessibilityService {
         cachedAt = 0;
     }
 
+    /** 通过手势打开应用后立即写入前台提示，避免窗口事件延迟导致仍按旧 App 判定场景。 */
+    void noteLaunchedPackage(String pkg) {
+        rememberPackage(pkg);
+    }
+
     @Override public void onInterrupt() {}
 
     void openApp(Intent launch) {
         if (unlocked() && focusedApp(null, null)) {
             startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-            invalidateForegroundCache();
+            String pkg = launch.getPackage();
+            if (pkg != null) rememberPackage(pkg);
+            else invalidateForegroundCache();
         }
     }
 
@@ -168,6 +176,37 @@ public final class RingControlService extends AccessibilityService {
 
     @SuppressWarnings("deprecation")
     private String queryForegroundPackage() {
+        // 优先按 Z-order 遍历当前应用窗口：平板/多窗口/HyperOS 上比只依赖 getRootInActiveWindow 更可靠。
+        List<AccessibilityWindowInfo> windows = getWindows();
+        String focused = null, active = null, first = null;
+        if (windows != null) {
+            try {
+                for (AccessibilityWindowInfo window : windows) {
+                    if (window == null || window.getType() != AccessibilityWindowInfo.TYPE_APPLICATION) continue;
+                    AccessibilityNodeInfo node = Build.VERSION.SDK_INT >= 33 ? window.getRoot(0) : window.getRoot();
+                    if (node == null) continue;
+                    String pkg;
+                    try {
+                        CharSequence name = node.getPackageName();
+                        pkg = name == null ? null : name.toString();
+                    } finally {
+                        node.recycle();
+                    }
+                    if (pkg == null || pkg.isEmpty() || isOverlayPackage(pkg)) continue;
+                    if (window.isFocused()) {
+                        focused = pkg;
+                        break;
+                    }
+                    if (window.isActive() && active == null) active = pkg;
+                    if (first == null) first = pkg;
+                }
+            } finally {
+                for (AccessibilityWindowInfo window : windows) if (window != null) window.recycle();
+            }
+        }
+        if (focused != null) return focused;
+        if (active != null) return active;
+        if (first != null) return first;
         AccessibilityNodeInfo root = getRootInActiveWindow();
         if (root != null) {
             try {
@@ -176,24 +215,6 @@ public final class RingControlService extends AccessibilityService {
             } finally {
                 root.recycle();
             }
-        }
-        List<AccessibilityWindowInfo> windows = getWindows();
-        if (windows == null) return null;
-        try {
-            for (AccessibilityWindowInfo window : windows) {
-                if (window == null || !window.isFocused()
-                        || window.getType() != AccessibilityWindowInfo.TYPE_APPLICATION) continue;
-                AccessibilityNodeInfo node = Build.VERSION.SDK_INT >= 33 ? window.getRoot(0) : window.getRoot();
-                if (node == null) continue;
-                try {
-                    CharSequence name = node.getPackageName();
-                    if (name != null && !isOverlayPackage(name.toString())) return name.toString();
-                } finally {
-                    node.recycle();
-                }
-            }
-        } finally {
-            for (AccessibilityWindowInfo window : windows) if (window != null) window.recycle();
         }
         return null;
     }
