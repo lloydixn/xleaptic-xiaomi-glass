@@ -3,6 +3,8 @@ package io.github.xleaptic;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.net.Uri;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.view.Gravity;
@@ -12,11 +14,11 @@ import android.widget.ScrollView;
 import android.widget.Switch;
 import android.widget.TextView;
 
-/** 独立「其他设置」页：隐藏后台卡片、后台保活状态、通知使用权、无障碍服务与自愈。 */
+/** 独立「其他设置」页：隐藏后台卡片、后台保活状态、通知使用权、无障碍服务与自愈、应用列表授权。 */
 public final class OtherSettingsActivity extends Activity {
     private Ui ui;
     private Switch hideRecents, selfHealSwitch;
-    private TextView keepAliveValue, notificationValue, accessibilityValue, selfHealStatus;
+    private TextView keepAliveValue, notificationValue, accessibilityValue, selfHealStatus, appListValue;
     private boolean updating;
 
     @Override protected void onCreate(Bundle saved) {
@@ -80,6 +82,9 @@ public final class OtherSettingsActivity extends Activity {
         // 无障碍服务
         accessibilityValue = row(content, "无障碍服务", "跨应用点按、滑屏与前台识别", "已开启",
                 () -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+        // 授权应用列表
+        appListValue = row(content, "授权应用列表", "允许读取已安装应用，用于方案作用域与打开应用选择", "已授权",
+                this::showAppListAuthorization);
         // 无障碍自愈：用户自行开启的开关，默认关闭
         LinearLayout selfRow = ui.row();
         ui.pad(selfRow, 12, 9);
@@ -145,6 +150,9 @@ public final class OtherSettingsActivity extends Activity {
         if (accessibilityValue != null) {
             accessibilityValue.setText(AccessibilitySelfHeal.isAccessibilityEnabled(this) ? "已开启" : "未开启");
         }
+        if (appListValue != null) {
+            appListValue.setText(isAppListGranted() ? "已授权" : "需授权");
+        }
         if (selfHealStatus != null) {
             boolean on = AccessibilitySelfHeal.isUserEnabled(this);
             boolean granted = AccessibilitySelfHeal.hasWriteSecureSettings(this);
@@ -183,6 +191,36 @@ public final class OtherSettingsActivity extends Activity {
                     } else {
                         updateStatuses();
                         toast("尚未检测到授权，请执行 ADB 命令后再试");
+                    }
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private boolean isAppListGranted() {
+        try {
+            return getPackageManager().checkPermission(android.Manifest.permission.QUERY_ALL_PACKAGES, getPackageName())
+                    == PackageManager.PERMISSION_GRANTED;
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    private void showAppListAuthorization() {
+        boolean granted = isAppListGranted();
+        new AlertDialog.Builder(this)
+                .setTitle("授权应用列表")
+                .setMessage("「方案作用域」和「打开指定应用」需要读取手机已安装应用列表，才能显示应用名称并让用户搜索选择。\n\n"
+                        + "本应用已声明 QUERY_ALL_PACKAGES 权限，正常情况下安装后即可读取。\n"
+                        + "如果 MIUI/HyperOS 在隐私权限中关闭了「获取应用列表」，请点击下方「打开应用信息」，在权限管理中允许读取已安装应用。\n\n"
+                        + "当前状态：" + (granted ? "已授权" : "未授权"))
+                .setPositiveButton("打开应用信息", (dialog, which) -> {
+                    try {
+                        startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                Uri.parse("package:" + getPackageName())));
+                    } catch (RuntimeException e) {
+                        try { startActivity(new Intent(Settings.ACTION_APPLICATION_SETTINGS)); }
+                        catch (RuntimeException ignored) {}
                     }
                 })
                 .setNegativeButton("取消", null)

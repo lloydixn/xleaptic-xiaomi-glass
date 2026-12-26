@@ -44,6 +44,20 @@ public class GestureSchemesTest {
                 GestureSchemes.defaultAction(GestureSchemes.Scene.SHORT_VIDEO, Gesture.SINGLE_TAP));
     }
 
+    @Test public void desktopSceneAllowsAllSixGesturesToLaunchApps() {
+        for (Gesture gesture : Gesture.values()) {
+            assertEquals(GestureActions.Action.NONE,
+                    GestureSchemes.defaultAction(GestureSchemes.Scene.DESKTOP, gesture));
+        }
+        boolean hasLaunch = false;
+        for (GestureActions.Action action : GestureSchemes.availableActions(GestureSchemes.Scene.DESKTOP)) {
+            if (action == GestureActions.Action.LAUNCH) hasLaunch = true;
+            assertFalse(action == GestureActions.Action.AUTO_SWIPE_UP || action == GestureActions.Action.AUTO_SWIPE_DOWN);
+        }
+        assertTrue(hasLaunch);
+        assertEquals(GestureSchemes.Scene.DESKTOP, GestureSchemes.sceneById("desktop"));
+    }
+
     @Test public void autoSwipeActionsOnlyAvailableInGlassesScene() {
         assertTrue(GestureSchemes.isActionAvailable(GestureSchemes.Scene.GLASSES, GestureActions.Action.AUTO_SWIPE_UP));
         assertTrue(GestureSchemes.isActionAvailable(GestureSchemes.Scene.GLASSES, GestureActions.Action.AUTO_SWIPE_DOWN));

@@ -86,22 +86,37 @@ public class MediaStateTest {
             assertEquals(pkg, GestureSchemes.Scene.SHORT_VIDEO, ContextRouter.route(false, true,
                     GestureSchemes.Scene.MUSIC, true, pkg));
         }
-        // 桌面/Launcher 回退音乐方案：双击打开网易云等音乐 App，不触发短视频左滑。
+        // 系统桌面：没有音乐播放时走桌面方案；后台有音乐播放时让位给音乐方案。
         for (String pkg : new String[]{ "com.miui.home", "com.miui.com", "com.android.launcher3",
                 "com.google.android.apps.nexuslauncher", "com.huawei.android.launcher" }) {
+            assertEquals(pkg, GestureSchemes.Scene.DESKTOP, ContextRouter.route(false, true,
+                    GestureSchemes.Scene.MUSIC, false, pkg));
             assertEquals(pkg, GestureSchemes.Scene.MUSIC, ContextRouter.route(false, true,
-                    GestureSchemes.Scene.SHORT_VIDEO, false, pkg));
+                    GestureSchemes.Scene.DESKTOP, true, pkg));
             assertTrue(pkg, MediaState.isLauncherPackage(pkg));
         }
+        // 作用域匹配结果可注入：桌面自定义作用域只在无音乐播放时生效；音乐 > 视频 > 桌面自定义。
+        assertEquals(GestureSchemes.Scene.DESKTOP, ContextRouter.route(false, true,
+                GestureSchemes.Scene.MUSIC, false, true, false, false, false));
+        assertEquals(GestureSchemes.Scene.MUSIC, ContextRouter.route(false, true,
+                GestureSchemes.Scene.DESKTOP, true, true, false, false, false));
+        assertEquals(GestureSchemes.Scene.DESKTOP, ContextRouter.route(false, true,
+                GestureSchemes.Scene.MUSIC, false, false, true, false, false));
+        assertEquals(GestureSchemes.Scene.MUSIC, ContextRouter.route(false, true,
+                GestureSchemes.Scene.DESKTOP, true, false, true, false, false));
+        assertEquals(GestureSchemes.Scene.MUSIC, ContextRouter.route(false, true,
+                GestureSchemes.Scene.DESKTOP, false, false, true, true, true));
+        assertEquals(GestureSchemes.Scene.SHORT_VIDEO, ContextRouter.route(false, true,
+                GestureSchemes.Scene.DESKTOP, false, false, true, false, true));
         // 非桌面未知前台（且没有音乐在播）仍回退短视频滑动。
         assertEquals(GestureSchemes.Scene.SHORT_VIDEO, ContextRouter.route(false, true,
                 GestureSchemes.Scene.MUSIC, false, null));
         assertEquals(GestureSchemes.Scene.SHORT_VIDEO, ContextRouter.route(false, true,
                 GestureSchemes.Scene.MUSIC, false, "com.example.notes"));
-        // 已知音乐/短视频/桌面场景可跳过 MediaSession 查询；未知前台和眼镜场景需要查询。
+        // 已知音乐/短视频场景可跳过 MediaSession 查询；桌面需要判断音乐是否播放，未知前台和眼镜场景也需要查询。
         assertFalse(ContextRouter.requiresMusicState(false, true, GestureSchemes.Scene.MUSIC, "com.ss.android.ugc.aweme"));
         assertFalse(ContextRouter.requiresMusicState(false, true, GestureSchemes.Scene.MUSIC, "com.netease.cloudmusic"));
-        assertFalse(ContextRouter.requiresMusicState(false, true, GestureSchemes.Scene.MUSIC, "com.miui.home"));
+        assertTrue(ContextRouter.requiresMusicState(false, true, GestureSchemes.Scene.MUSIC, "com.miui.home"));
         assertTrue(ContextRouter.requiresMusicState(false, true, GestureSchemes.Scene.MUSIC, "com.example.notes"));
         assertTrue(ContextRouter.requiresMusicState(true, true, GestureSchemes.Scene.MUSIC, "com.ss.android.ugc.aweme"));
         assertTrue(ContextRouter.requiresMusicState(false, false, GestureSchemes.Scene.GLASSES, "com.ss.android.ugc.aweme"));
