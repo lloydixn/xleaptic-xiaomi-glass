@@ -55,7 +55,7 @@ public final class SchemeScopeActivity extends Activity {
         cards = ui.col();
         content.addView(cards);
         ui.gap(content, 12);
-        content.addView(ui.text("优先级：小米 AI 眼镜专属触控 > 自动切换关闭时的手动方案 > 系统桌面（无音乐播放）> 音乐作用域 > 视频作用域 > 桌面自定义作用域 > 后台音乐播放 > 视频回退。同一 App 加入多个作用域时按此优先级生效。",
+        content.addView(ui.text("优先级：小米 AI 眼镜专属触控 > 自动切换关闭时的手动方案 > 系统桌面（无音乐会话）> 音乐作用域 > 视频作用域 > 桌面自定义作用域 > 后台音乐会话 > 视频回退。同一 App 加入多个作用域时按此优先级生效。\n桌面方案在桌面且没有音乐会话（播放或暂停）时生效；暂停音乐后仍可用手势恢复播放，清理音乐后台/通知后回到桌面方案。",
                 12, Ui.MUTED, false));
     }
 

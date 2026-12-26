@@ -15,7 +15,7 @@ final class GestureSchemes {
         GLASSES("glasses", "小米 AI 眼镜专属触控", "眼镜已连接时生效"),
         MUSIC("daily_music", "日常 · 音乐控制", "音乐 App 在前台，或用户作用域命中音乐方案"),
         SHORT_VIDEO("daily_shortvideo", "日常 · 短视频控制", "短视频/信息流 App 在前台，或用户作用域命中视频方案"),
-        DESKTOP("desktop", "桌面方案", "系统桌面且没有音乐正在播放");
+        DESKTOP("desktop", "桌面方案", "系统桌面且没有音乐播放会话（播放或暂停）");
 
         final String id, label, condition;
         Scene(String id, String label, String condition) {

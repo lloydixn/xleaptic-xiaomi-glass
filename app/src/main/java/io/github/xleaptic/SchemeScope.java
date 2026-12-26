@@ -60,8 +60,13 @@ final class SchemeScope {
     /** 判断前台包名是否属于指定方案的生效作用域；用户自定义后优先使用用户名单。 */
     static boolean matches(Context context, GestureSchemes.Scene scene, String pkg) {
         if (context == null || scene == null || pkg == null) return false;
+        if (isCustomized(context, scene)) return custom(context, scene).contains(pkg.toLowerCase(Locale.ROOT));
+        return matchesDefault(context, scene, pkg);
+    }
+
+    private static boolean matchesDefault(Context context, GestureSchemes.Scene scene, String pkg) {
+        if (context == null || scene == null || pkg == null) return false;
         String p = pkg.toLowerCase(Locale.ROOT);
-        if (isCustomized(context, scene)) return custom(context, scene).contains(p);
         switch (scene) {
             case MUSIC: return MediaState.isMusicPackage(p);
             case SHORT_VIDEO: return MediaState.isShortVideoPackage(p);
@@ -72,16 +77,21 @@ final class SchemeScope {
 
     /** 首次进入作用域编辑页时：未自定义则把内置识别命中的已安装 App 作为默认勾选。 */
     static Set<String> effectiveForUi(Context context, GestureSchemes.Scene scene, List<InstalledApps.Entry> apps) {
-        Set<String> selected = new HashSet<>();
-        if (scene == null) return selected;
+        if (scene == null) return new HashSet<>();
         if (isCustomized(context, scene)) {
+            Set<String> selected = new HashSet<>();
             selected.addAll(custom(context, scene));
             return selected;
         }
-        if (apps != null) {
-            for (InstalledApps.Entry app : apps) {
-                if (matches(context, scene, app.pkg)) selected.add(app.pkg.toLowerCase(Locale.ROOT));
-            }
+        return defaultMatches(context, scene, apps);
+    }
+
+    /** 不受用户自定义影响的内置默认名单。 */
+    static Set<String> defaultMatches(Context context, GestureSchemes.Scene scene, List<InstalledApps.Entry> apps) {
+        Set<String> selected = new HashSet<>();
+        if (scene == null || apps == null) return selected;
+        for (InstalledApps.Entry app : apps) {
+            if (matchesDefault(context, scene, app.pkg)) selected.add(app.pkg.toLowerCase(Locale.ROOT));
         }
         return selected;
     }

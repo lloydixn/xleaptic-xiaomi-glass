@@ -18,6 +18,11 @@ final class ContextRouter {
 
     static GestureSchemes.Scene scene(GlassesMode glasses, boolean musicPlaying,
                                       String foregroundPackage, Context context) {
+        return scene(glasses, musicPlaying, musicPlaying, foregroundPackage, context);
+    }
+
+    static GestureSchemes.Scene scene(GlassesMode glasses, boolean musicPlaying, boolean musicSessionActive,
+                                      String foregroundPackage, Context context) {
         boolean glassesActive = glasses != null && glasses.active();
         if (glassesActive) return GestureSchemes.Scene.GLASSES;
         if (!GestureSchemes.autoSwitch(context)) {
@@ -28,34 +33,43 @@ final class ContextRouter {
         boolean desktop = SchemeScope.matches(context, GestureSchemes.Scene.DESKTOP, foregroundPackage);
         boolean music = SchemeScope.matches(context, GestureSchemes.Scene.MUSIC, foregroundPackage);
         boolean video = SchemeScope.matches(context, GestureSchemes.Scene.SHORT_VIDEO, foregroundPackage);
-        return route(false, true, null, musicPlaying, launcher, desktop, music, video);
+        return route(false, true, null, musicPlaying, musicSessionActive, launcher, desktop, music, video);
     }
 
     /** 纯逻辑路由（内置名单），便于单测。 */
     static GestureSchemes.Scene route(boolean glassesActive, boolean autoSwitch,
                                       GestureSchemes.Scene currentScene, boolean musicPlaying,
                                       String foregroundPackage) {
-        return route(glassesActive, autoSwitch, currentScene, musicPlaying,
+        return route(glassesActive, autoSwitch, currentScene, musicPlaying, musicPlaying,
                 MediaState.isLauncherPackage(foregroundPackage), false,
                 MediaState.isMusicPackage(foregroundPackage), MediaState.isShortVideoPackage(foregroundPackage));
     }
 
     /**
      * 纯逻辑路由（可注入作用域匹配结果）：
-     * 系统桌面且无音乐播放 -> 桌面；音乐作用域 -> 音乐；视频作用域 -> 视频；
-     * 用户额外加入桌面作用域的 App 在无音乐播放时 -> 桌面；后台音乐播放 -> 音乐；其余回退视频。
+     * 系统桌面且没有音乐会话（播放或暂停） -> 桌面；音乐作用域 -> 音乐；视频作用域 -> 视频；
+     * 用户额外加入桌面作用域的 App 在没有音乐会话时 -> 桌面；
+     * 后台音乐会话存在 -> 音乐（保证桌面暂停后仍可单击恢复播放）；其余回退视频。
      */
     static GestureSchemes.Scene route(boolean glassesActive, boolean autoSwitch,
                                       GestureSchemes.Scene currentScene, boolean musicPlaying,
                                       boolean launcher, boolean desktopScopeMatch,
                                       boolean musicScopeMatch, boolean videoScopeMatch) {
+        return route(glassesActive, autoSwitch, currentScene, musicPlaying, musicPlaying,
+                launcher, desktopScopeMatch, musicScopeMatch, videoScopeMatch);
+    }
+
+    static GestureSchemes.Scene route(boolean glassesActive, boolean autoSwitch,
+                                      GestureSchemes.Scene currentScene, boolean musicPlaying,
+                                      boolean musicSessionActive, boolean launcher, boolean desktopScopeMatch,
+                                      boolean musicScopeMatch, boolean videoScopeMatch) {
         if (glassesActive) return GestureSchemes.Scene.GLASSES;
         if (!autoSwitch) return currentScene == null ? GestureSchemes.Scene.MUSIC : currentScene;
-        if (launcher && !musicPlaying) return GestureSchemes.Scene.DESKTOP;
+        if (launcher && !musicSessionActive) return GestureSchemes.Scene.DESKTOP;
         if (musicScopeMatch) return GestureSchemes.Scene.MUSIC;
         if (videoScopeMatch) return GestureSchemes.Scene.SHORT_VIDEO;
-        if (desktopScopeMatch && !musicPlaying) return GestureSchemes.Scene.DESKTOP;
-        if (musicPlaying) return GestureSchemes.Scene.MUSIC;
+        if (desktopScopeMatch && !musicSessionActive) return GestureSchemes.Scene.DESKTOP;
+        if (musicPlaying || musicSessionActive) return GestureSchemes.Scene.MUSIC;
         return GestureSchemes.Scene.SHORT_VIDEO;
     }
 

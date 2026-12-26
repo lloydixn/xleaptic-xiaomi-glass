@@ -42,6 +42,7 @@ public final class SchemeScopeAppsActivity extends Activity {
     private AppAdapter adapter;
     private TextView count;
     private String query = "";
+    private boolean resetDraft;
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
@@ -75,7 +76,7 @@ public final class SchemeScopeAppsActivity extends Activity {
         ui.pad(body, 16, 4);
         String description;
         if (scene == GestureSchemes.Scene.DESKTOP) {
-            description = "默认仅系统桌面；可额外加入其他 App，在没有音乐播放时使用桌面方案。系统桌面始终使用桌面方案。";
+            description = "默认仅系统桌面；可额外加入其他 App，在没有音乐会话（播放或暂停）时使用桌面方案。系统桌面始终使用桌面方案。";
         } else {
             description = "勾选后，这些 App 在前台时自动使用「" + scene.label + "」；未自定义时沿用内置识别名单。保存后立即生效。";
         }
@@ -96,8 +97,16 @@ public final class SchemeScopeAppsActivity extends Activity {
         list.setClipToPadding(false);
         list.setPadding(ui.dp(16), 0, ui.dp(16), ui.dp(8));
         body.addView(list, new LinearLayout.LayoutParams(-1, 0, 1));
-        Button reset = ui.button("恢复默认名单", false, this::resetDefault);
+        Button reset = ui.button("恢复默认名单（确认后生效）", false, this::resetDefault);
         body.addView(reset);
+        ui.gap(body, 8);
+        LinearLayout actions = ui.row();
+        Button cancel = ui.button("取消", false, this::finish);
+        ui.flex(actions, cancel);
+        ui.gap(actions, 8);
+        Button confirm = ui.button("确认", true, this::saveAndFinish);
+        ui.flex(actions, confirm);
+        body.addView(actions);
         ui.gap(body, 8);
         root.addView(body, new LinearLayout.LayoutParams(-1, 0, 1));
         setContentView(root);
@@ -141,25 +150,32 @@ public final class SchemeScopeAppsActivity extends Activity {
             count.setText(all.isEmpty() ? "未找到已安装应用，请检查应用列表访问授权" : "未找到匹配应用，请更换关键词");
             return;
         }
-        count.setText("已选 " + selected.size() + " 个 · 列表显示 " + filtered.size() + " 个 · 共 " + all.size() + " 个应用");
+        count.setText("已选 " + selected.size() + " 个（点击应用高亮，点击底部「确认」保存）· 列表显示 " + filtered.size() + " 个 · 共 " + all.size() + " 个应用");
     }
 
     private void toggle(InstalledApps.Entry entry) {
         String pkg = entry.pkg.toLowerCase(Locale.ROOT);
+        resetDraft = false;
         if (selected.contains(pkg)) selected.remove(pkg);
         else selected.add(pkg);
-        SchemeScope.set(this, scene, selected);
         if (adapter != null) adapter.notifyDataSetChanged();
         updateCount();
     }
 
+    private void saveAndFinish() {
+        if (resetDraft) SchemeScope.reset(this, scene);
+        else SchemeScope.set(this, scene, selected);
+        android.widget.Toast.makeText(this, "已保存方案作用域名单", android.widget.Toast.LENGTH_SHORT).show();
+        finish();
+    }
+
     private void resetDefault() {
-        SchemeScope.reset(this, scene);
+        resetDraft = true;
         selected.clear();
-        selected.addAll(SchemeScope.effectiveForUi(this, scene, all));
+        selected.addAll(SchemeScope.defaultMatches(this, scene, all));
         if (adapter != null) adapter.notifyDataSetChanged();
         updateCount();
-        android.widget.Toast.makeText(this, "已恢复默认名单", android.widget.Toast.LENGTH_SHORT).show();
+        android.widget.Toast.makeText(this, "已恢复默认名单，点击「确认」保存", android.widget.Toast.LENGTH_SHORT).show();
     }
 
     private final class AppAdapter extends BaseAdapter {
@@ -193,9 +209,13 @@ public final class SchemeScopeAppsActivity extends Activity {
                 holder = (Holder) row.getTag();
             }
             InstalledApps.Entry entry = filtered.get(position);
+            boolean checked = selected.contains(entry.pkg.toLowerCase(Locale.ROOT));
             holder.label.setText(entry.label);
             holder.pkg.setText(entry.pkg);
-            holder.toggle.setChecked(selected.contains(entry.pkg.toLowerCase(Locale.ROOT)));
+            holder.label.setTextColor(checked ? Ui.WHITE : Ui.INK);
+            holder.pkg.setTextColor(checked ? Ui.MINT : Ui.MUTED);
+            holder.toggle.setChecked(checked);
+            row.setBackground(ui.shape(checked ? Ui.FOREST : Ui.WHITE, 12));
             row.setOnClickListener(v -> toggle(entry));
             return row;
         }

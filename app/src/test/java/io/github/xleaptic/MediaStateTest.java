@@ -108,6 +108,14 @@ public class MediaStateTest {
                 GestureSchemes.Scene.DESKTOP, false, false, true, true, true));
         assertEquals(GestureSchemes.Scene.SHORT_VIDEO, ContextRouter.route(false, true,
                 GestureSchemes.Scene.DESKTOP, false, false, true, false, true));
+        // 暂停的音乐会话仍视为音乐会话：桌面单击暂停后仍保持音乐方案，可再次单击恢复播放；
+        // 从抖音回到桌面时后台暂停的音乐会话同样让音乐方案优先。
+        assertEquals(GestureSchemes.Scene.MUSIC, ContextRouter.route(false, true,
+                GestureSchemes.Scene.DESKTOP, false, true, true, false, false, false));
+        assertEquals(GestureSchemes.Scene.MUSIC, ContextRouter.route(false, true,
+                GestureSchemes.Scene.DESKTOP, false, true, false, true, false, false));
+        assertEquals(GestureSchemes.Scene.DESKTOP, ContextRouter.route(false, true,
+                GestureSchemes.Scene.MUSIC, false, false, true, false, false, false));
         // 非桌面未知前台（且没有音乐在播）仍回退短视频滑动。
         assertEquals(GestureSchemes.Scene.SHORT_VIDEO, ContextRouter.route(false, true,
                 GestureSchemes.Scene.MUSIC, false, null));

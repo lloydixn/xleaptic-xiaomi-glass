@@ -273,44 +273,69 @@ final class GesturePanel {
         }
         final Gesture targetGesture = gesture;
         final Action targetAction = selected;
+        final InstalledApps.Entry[] chosen = { null };
+        final Button[] confirmButton = { null };
+        final TextView[] feedback = { null };
         LinearLayout form = ui.col(); ui.pad(form, 20, 8);
         EditText search = new EditText(activity);
         search.setHint(camera ? "搜索相机应用名称或包名" : "搜索应用名称或包名");
         search.setSingleLine(true);
         search.setInputType(InputType.TYPE_CLASS_TEXT);
         form.addView(search);
+        ui.gap(form, 4);
+        feedback[0] = ui.text("请选择应用；选中后颜色加深，再点击「确认」生效", 12, Ui.MUTED, false);
+        form.addView(feedback[0]);
         ui.gap(form, 6);
         ScrollView scroll = new ScrollView(activity);
         LinearLayout rows = ui.col();
         scroll.addView(rows);
         form.addView(scroll, new LinearLayout.LayoutParams(-1, ui.dp(360)));
+        final Consumer<InstalledApps.Entry>[] pickRef = new Consumer[1];
         Consumer<InstalledApps.Entry> onPick = entry -> {
-            if (editor != null) editor.dismiss();
-            if (camera) pickPosition(targetGesture, targetAction, entry.pkg, entry.label);
-            else saveScene(targetGesture, targetAction, entry.pkg, "打开 " + entry.label, null, null);
+            chosen[0] = entry;
+            renderAppPickerRows(rows, apps, search.getText() == null ? "" : search.getText().toString(), chosen[0], pickRef[0]);
+            feedback[0].setText("已选择：" + entry.label + "（" + entry.pkg + "），点击「确认」生效");
+            feedback[0].setTextColor(Ui.GREEN);
+            if (confirmButton[0] != null) ui.enable(confirmButton[0], true);
         };
-        renderAppPickerRows(rows, apps, "", onPick);
+        pickRef[0] = onPick;
+        renderAppPickerRows(rows, apps, "", null, onPick);
         search.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
-                renderAppPickerRows(rows, apps, s == null ? "" : s.toString(), onPick);
+                renderAppPickerRows(rows, apps, s == null ? "" : s.toString(), chosen[0], onPick);
             }
             @Override public void afterTextChanged(Editable s) {}
         });
-        editor = new AlertDialog.Builder(activity).setTitle(camera ? "选择相机应用" : "选择要打开的应用")
-                .setView(form).setNegativeButton("取消", null).show();
-        editor.setOnDismissListener(dialog -> editor = null);
+        AlertDialog dialog = new AlertDialog.Builder(activity).setTitle(camera ? "选择相机应用" : "选择要打开的应用")
+                .setView(form).setPositiveButton("确认", null).setNegativeButton("取消", null).show();
+        confirmButton[0] = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+        ui.enable(confirmButton[0], false);
+        confirmButton[0].setOnClickListener(v -> {
+            if (chosen[0] == null) {
+                toast("请先选择应用");
+                return;
+            }
+            InstalledApps.Entry picked = chosen[0];
+            dialog.dismiss();
+            if (camera) pickPosition(targetGesture, targetAction, picked.pkg, picked.label);
+            else saveScene(targetGesture, targetAction, picked.pkg, "打开 " + picked.label, null, null);
+        });
+        editor = dialog;
+        editor.setOnDismissListener(d -> editor = null);
     }
 
     private void renderAppPickerRows(LinearLayout rows, List<InstalledApps.Entry> apps, String query,
-                                     Consumer<InstalledApps.Entry> onPick) {
+                                     InstalledApps.Entry selected, Consumer<InstalledApps.Entry> onPick) {
         rows.removeAllViews();
+        final Consumer<InstalledApps.Entry> callback = onPick != null ? onPick : entry -> {};
         String q = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
         int shown = 0;
         for (InstalledApps.Entry entry : apps) {
             if (!q.isEmpty() && !entry.label.toLowerCase(Locale.ROOT).contains(q)
                     && !entry.pkg.toLowerCase(Locale.ROOT).contains(q)) continue;
-            Button row = ui.button(entry.label + "\n" + entry.pkg, false, () -> onPick.accept(entry));
+            boolean isSelected = selected != null && selected.pkg.equals(entry.pkg);
+            Button row = ui.button(entry.label + "\n" + entry.pkg, isSelected, () -> callback.accept(entry));
             row.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
             rows.addView(row); ui.gap(rows, 4);
             shown++;
