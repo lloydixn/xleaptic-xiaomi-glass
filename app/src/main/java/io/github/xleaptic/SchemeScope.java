@@ -15,7 +15,30 @@ import java.util.Set;
 /** 用户自定义的三个日常方案作用域（音乐 / 短视频 / 桌面）；未自定义时沿用内置识别名单。 */
 final class SchemeScope {
     private static final String PREFS = "scheme_scope";
+    private static volatile String cachedHomePackage;
     private SchemeScope() {}
+
+    /** 一次手势只读取一次 SharedPreferences 的作用域匹配快照，避免路由阶段重复查询。 */
+    static final class Match {
+        final boolean desktop, music, video;
+        Match(boolean desktop, boolean music, boolean video) {
+            this.desktop = desktop; this.music = music; this.video = video;
+        }
+    }
+
+    static Match match(Context context, String pkg) {
+        if (context == null || pkg == null || pkg.isEmpty()) return new Match(false, false, false);
+        String p = pkg.toLowerCase(Locale.ROOT);
+        return new Match(matchLower(context, GestureSchemes.Scene.DESKTOP, p),
+                matchLower(context, GestureSchemes.Scene.MUSIC, p),
+                matchLower(context, GestureSchemes.Scene.SHORT_VIDEO, p));
+    }
+
+    private static boolean matchLower(Context context, GestureSchemes.Scene scene, String lowerPkg) {
+        Set<String> stored = prefs(context).getStringSet(key(scene), null);
+        if (stored != null) return stored.contains(lowerPkg);
+        return matchesDefault(context, scene, lowerPkg);
+    }
 
     private static SharedPreferences prefs(Context context) {
         return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
@@ -47,21 +70,30 @@ final class SchemeScope {
         if (scene != null) prefs(context).edit().remove(key(scene)).apply();
     }
 
-    private static boolean isDefaultHome(Context context, String pkg) {
+    private static String defaultHomePackage(Context context) {
+        String cached = cachedHomePackage;
+        if (cached != null) return cached;
+        String resolved = "";
         try {
             Intent home = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);
             ResolveInfo info = context.getPackageManager().resolveActivity(home, PackageManager.MATCH_DEFAULT_ONLY);
-            return info != null && info.activityInfo != null && pkg.equalsIgnoreCase(info.activityInfo.packageName);
-        } catch (RuntimeException e) {
-            return false;
-        }
+            if (info != null && info.activityInfo != null && info.activityInfo.packageName != null) {
+                resolved = info.activityInfo.packageName;
+            }
+        } catch (RuntimeException ignored) {}
+        cachedHomePackage = resolved;
+        return resolved;
+    }
+
+    private static boolean isDefaultHome(Context context, String pkg) {
+        String home = defaultHomePackage(context);
+        return !home.isEmpty() && home.equalsIgnoreCase(pkg);
     }
 
     /** 判断前台包名是否属于指定方案的生效作用域；用户自定义后优先使用用户名单。 */
     static boolean matches(Context context, GestureSchemes.Scene scene, String pkg) {
         if (context == null || scene == null || pkg == null) return false;
-        if (isCustomized(context, scene)) return custom(context, scene).contains(pkg.toLowerCase(Locale.ROOT));
-        return matchesDefault(context, scene, pkg);
+        return matchLower(context, scene, pkg.toLowerCase(Locale.ROOT));
     }
 
     private static boolean matchesDefault(Context context, GestureSchemes.Scene scene, String pkg) {

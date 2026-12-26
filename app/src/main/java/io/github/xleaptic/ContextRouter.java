@@ -23,6 +23,12 @@ final class ContextRouter {
 
     static GestureSchemes.Scene scene(GlassesMode glasses, boolean musicPlaying, boolean musicSessionActive,
                                       String foregroundPackage, Context context) {
+        return scene(glasses, musicPlaying, musicSessionActive, foregroundPackage, context,
+                SchemeScope.match(context, foregroundPackage));
+    }
+
+    static GestureSchemes.Scene scene(GlassesMode glasses, boolean musicPlaying, boolean musicSessionActive,
+                                      String foregroundPackage, Context context, SchemeScope.Match scope) {
         boolean glassesActive = glasses != null && glasses.active();
         if (glassesActive) return GestureSchemes.Scene.GLASSES;
         if (!GestureSchemes.autoSwitch(context)) {
@@ -30,9 +36,9 @@ final class ContextRouter {
             return current == null ? GestureSchemes.Scene.MUSIC : current;
         }
         boolean launcher = MediaState.isLauncherPackage(foregroundPackage);
-        boolean desktop = SchemeScope.matches(context, GestureSchemes.Scene.DESKTOP, foregroundPackage);
-        boolean music = SchemeScope.matches(context, GestureSchemes.Scene.MUSIC, foregroundPackage);
-        boolean video = SchemeScope.matches(context, GestureSchemes.Scene.SHORT_VIDEO, foregroundPackage);
+        boolean desktop = scope != null && scope.desktop;
+        boolean music = scope != null && scope.music;
+        boolean video = scope != null && scope.video;
         return route(false, true, null, musicPlaying, musicSessionActive, launcher, desktop, music, video);
     }
 
@@ -74,15 +80,17 @@ final class ContextRouter {
     }
 
     static boolean requiresMusicState(GlassesMode glasses, String foregroundPackage, Context context) {
+        return requiresMusicState(glasses, SchemeScope.match(context, foregroundPackage), context);
+    }
+
+    static boolean requiresMusicState(GlassesMode glasses, SchemeScope.Match scope, Context context) {
         boolean glassesActive = glasses != null && glasses.active();
-        boolean autoSwitch = GestureSchemes.autoSwitch(context);
-        GestureSchemes.Scene current = GestureSchemes.currentScene(context);
         if (glassesActive) return true;
-        if (!autoSwitch) return current == GestureSchemes.Scene.GLASSES;
-        if (SchemeScope.matches(context, GestureSchemes.Scene.MUSIC, foregroundPackage)) return false;
-        if (SchemeScope.matches(context, GestureSchemes.Scene.SHORT_VIDEO, foregroundPackage)) return false;
-        // 桌面/桌面作用域/未知前台需要知道是否正在播放音乐：播放时桌面让位给音乐方案。
-        return true;
+        if (!GestureSchemes.autoSwitch(context)) {
+            return GestureSchemes.currentScene(context) == GestureSchemes.Scene.GLASSES;
+        }
+        // 桌面/桌面作用域/未知前台需要知道是否存在音乐会话（播放或暂停），桌面让位给音乐方案。
+        return scope == null || (!scope.music && !scope.video);
     }
 
     static boolean requiresMusicState(boolean glassesActive, boolean autoSwitch,

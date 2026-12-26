@@ -273,7 +273,8 @@ final class RingSession implements RingClient.Listener {
         boolean canQueryForeground = control != null;
         String foregroundPackage = canQueryForeground ? control.currentPackage() : null;
         GestureActions.noteForegroundPackage(foregroundPackage);
-        boolean needMusicState = ContextRouter.requiresMusicState(glassesMode, foregroundPackage, context);
+        SchemeScope.Match scope = SchemeScope.match(context, foregroundPackage);
+        boolean needMusicState = ContextRouter.requiresMusicState(glassesMode, scope, context);
         boolean notificationAccess = false;
         MediaState.Kind musicKind = MediaState.Kind.NONE;
         if (needMusicState) {
@@ -293,7 +294,7 @@ final class RingSession implements RingClient.Listener {
         boolean musicPlaying = musicKind == MediaState.Kind.PLAYING;
         boolean musicSessionActive = musicKind != MediaState.Kind.NONE;
         GestureSchemes.Scene scene = ContextRouter.scene(glassesMode, musicPlaying, musicSessionActive,
-                foregroundPackage, context);
+                foregroundPackage, context, scope);
         GestureActions.Action action = GestureSchemes.action(context, scene, gesture);
         android.util.Log.i("Xleaptic", "route scene=" + scene + " action=" + action + " music=" + musicKind
                 + " fg=" + foregroundPackage + " notify=" + notificationAccess);
