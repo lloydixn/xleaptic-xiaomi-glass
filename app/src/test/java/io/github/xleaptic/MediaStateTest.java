@@ -16,6 +16,8 @@ public class MediaStateTest {
         assertTrue(MediaState.isMusicPackage("com.netease.cloudmusic"));
         assertTrue(MediaState.isMusicPackage("com.tencent.qqmusic"));
         assertTrue(MediaState.isMusicPackage("com.miui.player"));
+        assertTrue(MediaState.isMusicPackage("com.apple.android.music"));
+        assertTrue(MediaState.isMusicPackage("com.luna.music"));
         assertFalse(MediaState.isMusicPackage("com.ss.android.ugc.aweme"));
         assertFalse(MediaState.isMusicPackage("com.smile.gifmaker"));
         assertFalse(MediaState.isMusicPackage("tv.danmaku.bili"));
@@ -56,6 +58,7 @@ public class MediaStateTest {
         String[] feeds = {
                 "com.ss.android.ugc.aweme", "com.ss.android.ugc.aweme.lite", "com.zhiliaoapp.musically",
                 "com.smile.gifmaker", "tv.danmaku.bili", "com.bilibili.app.blue", "com.phoenix.read",
+                "com.phoenix.read.lite", "com.hongguo.shortplay",
                 "com.xingin.xhs", "com.coolapk.market", "com.sina.weibo", "com.baidu.tieba",
                 "com.zhihu.android", "com.ss.android.article.news", "com.google.android.youtube"
         };
@@ -74,6 +77,8 @@ public class MediaStateTest {
                 GestureSchemes.Scene.SHORT_VIDEO, false, "com.miui.player"));
         assertEquals(GestureSchemes.Scene.MUSIC, ContextRouter.route(false, true,
                 GestureSchemes.Scene.SHORT_VIDEO, false, "com.apple.android.music"));
+        assertEquals(GestureSchemes.Scene.MUSIC, ContextRouter.route(false, true,
+                GestureSchemes.Scene.SHORT_VIDEO, false, "com.luna.music"));
         // 短视频/信息流在前台：优先于播放中的音乐状态。
         for (String pkg : new String[]{ "com.ss.android.ugc.aweme", "tv.danmaku.bili", "com.phoenix.read",
                 "com.xingin.xhs", "com.coolapk.market", "com.sina.weibo", "com.baidu.tieba" }) {
@@ -109,6 +114,18 @@ public class MediaStateTest {
                 GestureSchemes.Scene.MUSIC, true, "com.ss.android.ugc.aweme"));
         assertEquals(GestureSchemes.Scene.MUSIC, ContextRouter.route(false, false,
                 GestureSchemes.Scene.MUSIC, false, "tv.danmaku.bili"));
+    }
+
+    @Test public void transportControlsOnlyUsedWhenControllerAdvertisesAction() {
+        long skipNext = PlaybackState.ACTION_SKIP_TO_NEXT;
+        long skipPrev = PlaybackState.ACTION_SKIP_TO_PREVIOUS;
+        long playPause = PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE;
+        assertTrue(MediaState.supportsMediaAction(skipNext, PlaybackState.STATE_PAUSED, android.view.KeyEvent.KEYCODE_MEDIA_NEXT));
+        assertFalse(MediaState.supportsMediaAction(skipNext, PlaybackState.STATE_PAUSED, android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS));
+        assertTrue(MediaState.supportsMediaAction(skipPrev, PlaybackState.STATE_PLAYING, android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS));
+        assertFalse(MediaState.supportsMediaAction(0, PlaybackState.STATE_PLAYING, android.view.KeyEvent.KEYCODE_MEDIA_NEXT));
+        assertTrue(MediaState.supportsMediaAction(playPause, PlaybackState.STATE_PAUSED, android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE));
+        assertFalse(MediaState.supportsMediaAction(skipNext, PlaybackState.STATE_PLAYING, android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE));
     }
 
     @Test public void fallbackDoesNotTreatShortVideoAudioAsMusic() {

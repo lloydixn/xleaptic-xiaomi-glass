@@ -49,7 +49,8 @@ final class MediaState {
             "com.ss.android.ugc.live", "com.ss.android.ugc.trill", "com.zhiliaoapp.musically",
             "com.zhiliaoapp.musically.go", "com.smile.gifmaker", "com.kuaishou.nebula",
             "tv.danmaku.bili", "tv.danmaku.bilibilihd", "com.bilibili.app.in", "com.bilibili.app.blue",
-            "com.bilibili.app.bili", "com.phoenix.read", "com.xingin.xhs", "com.xingin.xhs.lite",
+            "com.bilibili.app.bili", "com.phoenix.read", "com.phoenix.read.lite", "com.phoenix.read.hd",
+            "com.hongguo.shortplay", "com.hongguo.read", "com.xingin.xhs", "com.xingin.xhs.lite",
             "com.coolapk.market", "com.coolapk.market.lite", "com.sina.weibo", "com.weico.international",
             "com.baidu.tieba", "com.baidu.tieba.mini", "com.zhihu.android", "com.zhihu.android.lite",
             "com.ss.android.article.news", "com.ss.android.article.lite", "com.ss.android.article.video",
@@ -59,7 +60,7 @@ final class MediaState {
     private static final String[] SHORT_VIDEO_HINTS = {
             "aweme", "douyin", "tiktok", "trill", "musically", "kuaishou", "gifmaker", "bilibili",
             "bili", "pilipili", "xiaohongshu", "xingin", "coolapk", "weibo", "tieba", "zhihu",
-            "toutiao", "article.news", "article.video", "phoenix.read", "hongguo", "duanju",
+            "toutiao", "article.news", "article.video", "phoenix", "phoenix.read", "hongguo", "duanju",
             "shortplay", "shortdrama", "kuaikan", "youtube", "reels", "shortvideo"
     };
     private static MediaState instance;
@@ -190,20 +191,26 @@ final class MediaState {
 
     /**
      * 直接通过 MediaController 的 TransportControls 控制音乐。
-     * 比 AudioManager.dispatchMediaKeyEvent 更可靠，尤其是网易云等 App 冷启动/通知栏播放器刚出现时。
+     * 选择优先级：前台音乐 App > 后台正在播放的音乐 > 最近通过手势打开的音乐 App。
+     * 只有控制器 PlaybackState 明确声明支持对应动作时才使用 TransportControls；
+     * 不支持时返回 false，让调用方回退到系统媒体键（兼容 Apple Music、汽水音乐等自定义播放器）。
      */
-    boolean controlMedia(int keyCode, String preferredPackage) {
+    boolean controlMedia(int keyCode, String foregroundPackage, String preferredPackage) {
         List<MediaController> controllers = activeControllers();
         if (controllers == null || controllers.isEmpty()) return false;
+        String foregroundMusic = foregroundPackage != null && isMusicPackage(foregroundPackage)
+                ? foregroundPackage : null;
         MediaController best = null;
         int bestScore = -1;
         for (MediaController controller : controllers) {
             String pkg = controller.getPackageName();
             if (!isMusicPackage(pkg)) continue;
-            int score = 0;
-            if (preferredPackage != null && preferredPackage.equalsIgnoreCase(pkg)) score += 4;
             PlaybackState state = controller.getPlaybackState();
-            if (state != null && state.getState() == PlaybackState.STATE_PLAYING) score += 2;
+            if (!supportsMediaAction(state, keyCode)) continue;
+            int score = 0;
+            if (foregroundMusic != null && foregroundMusic.equalsIgnoreCase(pkg)) score += 12;
+            if (preferredPackage != null && preferredPackage.equalsIgnoreCase(pkg)) score += 4;
+            if (state != null && state.getState() == PlaybackState.STATE_PLAYING) score += 6;
             if (score > bestScore) {
                 bestScore = score;
                 best = controller;
@@ -214,7 +221,9 @@ final class MediaState {
             MediaController.TransportControls controls = best.getTransportControls();
             if (keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) {
                 PlaybackState state = best.getPlaybackState();
-                if (state != null && state.getState() == PlaybackState.STATE_PLAYING) controls.pause();
+                long actions = state == null ? 0 : state.getActions();
+                boolean playing = state != null && state.getState() == PlaybackState.STATE_PLAYING;
+                if (playing) controls.pause();
                 else controls.play();
             } else if (keyCode == KeyEvent.KEYCODE_MEDIA_NEXT) {
                 controls.skipToNext();
@@ -231,6 +240,34 @@ final class MediaState {
         } catch (RuntimeException e) {
             return false;
         }
+    }
+
+    private static boolean supportsMediaAction(PlaybackState state, int keyCode) {
+        if (state == null) return false;
+        return supportsMediaAction(state.getActions(), state.getState(), keyCode);
+    }
+
+    /** 判断控制器声明的 PlaybackState actions 是否支持目标媒体键；不支持时回退系统媒体键。 */
+    static boolean supportsMediaAction(long actions, int stateCode, int keyCode) {
+        if (actions == 0) return false;
+        if (keyCode == KeyEvent.KEYCODE_MEDIA_NEXT) {
+            return (actions & PlaybackState.ACTION_SKIP_TO_NEXT) != 0;
+        }
+        if (keyCode == KeyEvent.KEYCODE_MEDIA_PREVIOUS) {
+            return (actions & PlaybackState.ACTION_SKIP_TO_PREVIOUS) != 0;
+        }
+        if (keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) {
+            boolean playing = stateCode == PlaybackState.STATE_PLAYING;
+            return (actions & PlaybackState.ACTION_PLAY_PAUSE) != 0
+                    || (actions & (playing ? PlaybackState.ACTION_PAUSE : PlaybackState.ACTION_PLAY)) != 0;
+        }
+        if (keyCode == KeyEvent.KEYCODE_MEDIA_PLAY) {
+            return (actions & (PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PLAY_PAUSE)) != 0;
+        }
+        if (keyCode == KeyEvent.KEYCODE_MEDIA_PAUSE) {
+            return (actions & (PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE)) != 0;
+        }
+        return false;
     }
 
     /** 有通知使用权但媒体会话缺失/过期时的判定；foregroundPackage 为空表示需要调用方再补查一次。 */
