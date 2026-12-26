@@ -49,6 +49,17 @@ final class GestureActions {
         if (service != null && pkg != null) service.noteLaunchedPackage(pkg);
     }
 
+    /** 打开/切换到音乐 App 的瞬间开始 15 秒会话预热窗口，期间媒体控制器未就绪会自动重试。 */
+    static void noteForegroundPackage(String pkg) {
+        if (pkg != null && MediaState.isMusicPackage(pkg)) {
+            long now = SystemClock.elapsedRealtime();
+            if (!pkg.equals(recentMusicPackage) || now - recentMusicAt >= RECENT_LAUNCH_MS) {
+                recentMusicPackage = pkg;
+                recentMusicAt = now;
+            }
+        }
+    }
+
     private static String preferredMusicPackage(String foregroundPackage) {
         if (foregroundPackage != null && MediaState.isMusicPackage(foregroundPackage)) return foregroundPackage;
         if (recentMusicPackage != null && SystemClock.elapsedRealtime() - recentMusicAt < RECENT_LAUNCH_MS) {

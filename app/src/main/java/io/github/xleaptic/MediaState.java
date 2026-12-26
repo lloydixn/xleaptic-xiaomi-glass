@@ -43,25 +43,48 @@ final class MediaState {
             "aweme", "douyin", "kuaishou", "bilibili", "xiaohongshu", "xingin", "weibo",
             "tiktok", "reels", "shortvideo", "kuaikan", "zhihu", "toutiao", "youtube"
     };
-    /** 常见短视频/短剧/信息流 App（含 Google Play 国际版与主要第三方客户端）。 */
+    /** 短视频/短剧/信息流/视频 App（含国内、Google Play 国际版及主要变体）；只存包名字符串，不增加图标或资源，包体开销约 1–2KB。 */
     private static final Set<String> SHORT_VIDEO_PACKAGES = new HashSet<>(Arrays.asList(
+            // 抖音系 / TikTok
             "com.ss.android.ugc.aweme", "com.ss.android.ugc.aweme.lite", "com.ss.android.ugc.aweme.hd",
             "com.ss.android.ugc.live", "com.ss.android.ugc.trill", "com.zhiliaoapp.musically",
-            "com.zhiliaoapp.musically.go", "com.smile.gifmaker", "com.kuaishou.nebula",
+            "com.zhiliaoapp.musically.go", "com.zhiliaoapp.musically.lite",
+            // 快手 / 快手极速版
+            "com.smile.gifmaker", "com.kuaishou.nebula",
+            // Bilibili 系列 / 概念版 / 国际版 / 第三方
             "tv.danmaku.bili", "tv.danmaku.bilibilihd", "com.bilibili.app.in", "com.bilibili.app.blue",
-            "com.bilibili.app.bili", "com.phoenix.read", "com.phoenix.read.lite", "com.phoenix.read.hd",
-            "com.hongguo.shortplay", "com.hongguo.read", "com.xingin.xhs", "com.xingin.xhs.lite",
-            "com.coolapk.market", "com.coolapk.market.lite", "com.sina.weibo", "com.weico.international",
-            "com.baidu.tieba", "com.baidu.tieba.mini", "com.zhihu.android", "com.zhihu.android.lite",
-            "com.ss.android.article.news", "com.ss.android.article.lite", "com.ss.android.article.video",
-            "com.google.android.youtube", "com.google.android.youtube.tv", "com.pilipili.app",
-            "com.pilipili", "com.xiaoma.pilipili", "com.kuaikan.comic", "com.kuaikan.comic.lite"
+            "com.bilibili.app.bili", "com.bilibili.app.bilibili", "com.pilipili.app", "com.pilipili",
+            "com.xiaoma.pilipili", "com.pilipili.pilipili",
+            // 红果短剧及短剧变体
+            "com.phoenix.read", "com.phoenix.read.lite", "com.phoenix.read.hd",
+            "com.hongguo.shortplay", "com.hongguo.read", "com.hongguoduanju",
+            // 小红书 / 酷安 / 微博 / 贴吧 / 知乎 / 头条 / 西瓜
+            "com.xingin.xhs", "com.xingin.xhs.lite", "com.coolapk.market", "com.coolapk.market.lite",
+            "com.sina.weibo", "com.weico.international", "com.baidu.tieba", "com.baidu.tieba.mini",
+            "com.zhihu.android", "com.zhihu.android.lite", "com.ss.android.article.news",
+            "com.ss.android.article.lite", "com.ss.android.article.video",
+            // 微视 / 好看视频 / 皮皮虾 / 最右 / 美拍 / 快看
+            "com.tencent.weishi", "com.baidu.haokan", "com.sup.android.superb",
+            "cn.xiaochuankeji.tieba", "com.meitu.meipaimv", "com.kuaikan.comic", "com.kuaikan.comic.lite",
+            // 长视频平台的短视频 / 信息流入口
+            "com.tencent.qqlive", "com.qiyi.video", "com.youku.phone", "com.hunantv.imgo.activity",
+            "com.tencent.news", "com.netease.newsreader.activity", "com.ifeng.news2",
+            // Google Play 海外版 / 国际版短视频与视频信息流
+            "com.google.android.youtube", "com.google.android.youtube.tv",
+            "com.google.android.apps.youtube.mango", "com.google.android.apps.youtube.kids",
+            "com.instagram.android", "com.instagram.lite", "com.facebook.katana", "com.facebook.lite",
+            "com.snapchat.android", "com.twitter.android", "com.reddit.frontpage", "com.pinterest",
+            "com.kwai.video", "com.kwai.video.lite", "com.kwai.kuaishou.video.lite",
+            "video.like", "sg.bigo.live", "co.triller.droid", "com.clapper.app",
+            "com.vimeo.android.videoapp", "com.dailymotion.dailymotion", "com.rumble.battles"
     ));
     private static final String[] SHORT_VIDEO_HINTS = {
-            "aweme", "douyin", "tiktok", "trill", "musically", "kuaishou", "gifmaker", "bilibili",
-            "bili", "pilipili", "xiaohongshu", "xingin", "coolapk", "weibo", "tieba", "zhihu",
-            "toutiao", "article.news", "article.video", "phoenix", "phoenix.read", "hongguo", "duanju",
-            "shortplay", "shortdrama", "kuaikan", "youtube", "reels", "shortvideo"
+            "aweme", "douyin", "tiktok", "trill", "musically", "kuaishou", "gifmaker", "kwai",
+            "bilibili", "bili", "pilipili", "xiaohongshu", "xingin", "coolapk", "weibo", "tieba",
+            "zhihu", "toutiao", "article.news", "article.video", "xigua", "phoenix", "hongguo",
+            "duanju", "shortplay", "shortdrama", "kuaikan", "weishi", "haokan", "pipixia", "superb",
+            "meipai", "youtube", "reels", "shortvideo", "instagram", "facebook", "snapchat",
+            "twitter", "reddit", "pinterest", "likee", "bigo", "vimeo", "dailymotion", "rumble"
     };
     private static MediaState instance;
 

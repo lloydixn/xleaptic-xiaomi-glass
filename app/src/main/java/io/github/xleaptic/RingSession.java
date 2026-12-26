@@ -272,6 +272,7 @@ final class RingSession implements RingClient.Listener {
         }
         boolean canQueryForeground = control != null;
         String foregroundPackage = canQueryForeground ? control.currentPackage() : null;
+        GestureActions.noteForegroundPackage(foregroundPackage);
         boolean needMusicState = ContextRouter.requiresMusicState(glassesMode, foregroundPackage, context);
         boolean notificationAccess = false;
         boolean musicPlaying = false;

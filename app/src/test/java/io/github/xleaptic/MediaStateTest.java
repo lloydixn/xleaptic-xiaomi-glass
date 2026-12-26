@@ -58,7 +58,8 @@ public class MediaStateTest {
         String[] feeds = {
                 "com.ss.android.ugc.aweme", "com.ss.android.ugc.aweme.lite", "com.zhiliaoapp.musically",
                 "com.smile.gifmaker", "tv.danmaku.bili", "com.bilibili.app.blue", "com.phoenix.read",
-                "com.phoenix.read.lite", "com.hongguo.shortplay",
+                "com.phoenix.read.lite", "com.hongguo.shortplay", "com.tencent.weishi", "com.baidu.haokan",
+                "com.instagram.android", "com.facebook.katana", "com.snapchat.android", "com.pinterest", "video.like",
                 "com.xingin.xhs", "com.coolapk.market", "com.sina.weibo", "com.baidu.tieba",
                 "com.zhihu.android", "com.ss.android.article.news", "com.google.android.youtube"
         };
