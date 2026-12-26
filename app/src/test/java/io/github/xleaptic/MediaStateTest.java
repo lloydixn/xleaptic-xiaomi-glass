@@ -124,6 +124,9 @@ public class MediaStateTest {
         assertTrue(MediaState.supportsMediaAction(skipNext, PlaybackState.STATE_PAUSED, android.view.KeyEvent.KEYCODE_MEDIA_NEXT));
         assertFalse(MediaState.supportsMediaAction(skipNext, PlaybackState.STATE_PAUSED, android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS));
         assertTrue(MediaState.supportsMediaAction(skipPrev, PlaybackState.STATE_PLAYING, android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS));
+        assertTrue(MediaState.prefersMediaKeySkip("com.apple.android.music"));
+        assertFalse(MediaState.prefersMediaKeySkip("com.luna.music"));
+        assertFalse(MediaState.prefersMediaKeySkip("com.netease.cloudmusic"));
         assertFalse(MediaState.supportsMediaAction(0, PlaybackState.STATE_PLAYING, android.view.KeyEvent.KEYCODE_MEDIA_NEXT));
         assertTrue(MediaState.supportsMediaAction(playPause, PlaybackState.STATE_PAUSED, android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE));
         assertFalse(MediaState.supportsMediaAction(skipNext, PlaybackState.STATE_PLAYING, android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE));

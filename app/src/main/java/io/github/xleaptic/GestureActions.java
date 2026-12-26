@@ -180,6 +180,14 @@ final class GestureActions {
      */
     static void media(Context context, int key, String foregroundPackage) {
         String preferred = preferredMusicPackage(foregroundPackage);
+        boolean skipKey = key == KeyEvent.KEYCODE_MEDIA_NEXT || key == KeyEvent.KEYCODE_MEDIA_PREVIOUS;
+        String target = foregroundPackage != null && MediaState.isMusicPackage(foregroundPackage)
+                ? foregroundPackage : preferred;
+        if (skipKey && MediaState.prefersMediaKeySkip(target)) {
+            android.util.Log.i("Xleaptic", "media key skip pkg=" + target + " key=" + key);
+            dispatchMediaKey(context, key);
+            return;
+        }
         if (MediaState.get(context).controlMedia(key, foregroundPackage, preferred)) return;
         boolean recentMusicLaunch = preferred != null && MediaState.isMusicPackage(preferred)
                 && recentMusicPackage != null && preferred.equals(recentMusicPackage)
@@ -207,8 +215,8 @@ final class GestureActions {
         AudioManager audio = context.getSystemService(AudioManager.class);
         if (audio == null) return;
         long now = SystemClock.uptimeMillis();
-        audio.dispatchMediaKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_DOWN, key, 0));
-        audio.dispatchMediaKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_UP, key, 0));
+        audio.dispatchMediaKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_DOWN, key, 0, KeyEvent.FLAG_FROM_SYSTEM));
+        audio.dispatchMediaKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_UP, key, 0, KeyEvent.FLAG_FROM_SYSTEM));
     }
 
     /** 让手机响一声。 */

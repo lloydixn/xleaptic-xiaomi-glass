@@ -10,6 +10,7 @@ import android.media.session.PlaybackState;
 import android.os.Build;
 import android.provider.Settings;
 import android.text.TextUtils;
+import android.util.Log;
 import android.view.KeyEvent;
 
 import java.util.ArrayList;
@@ -229,22 +230,30 @@ final class MediaState {
             String pkg = controller.getPackageName();
             if (!isMusicPackage(pkg)) continue;
             PlaybackState state = controller.getPlaybackState();
-            if (!supportsMediaAction(state, keyCode)) continue;
             int score = 0;
             if (foregroundMusic != null && foregroundMusic.equalsIgnoreCase(pkg)) score += 12;
             if (preferredPackage != null && preferredPackage.equalsIgnoreCase(pkg)) score += 4;
             if (state != null && state.getState() == PlaybackState.STATE_PLAYING) score += 6;
+            // 支持目标动作的控制器优先；即使某控制器不支持动作，也先按前台/播放状态选主控制器，再决定回退。
+            if (state != null && supportsMediaAction(state, keyCode)) score += 2;
             if (score > bestScore) {
                 bestScore = score;
                 best = controller;
             }
         }
         if (best == null || best.getTransportControls() == null) return false;
+        PlaybackState chosenState = best.getPlaybackState();
+        if (!supportsMediaAction(chosenState, keyCode)) {
+            Log.i("Xleaptic", "media transport unsupported pkg=" + best.getPackageName()
+                    + " key=" + keyCode + " actions=" + (chosenState == null ? 0 : chosenState.getActions()));
+            return false;
+        }
         try {
+            Log.i("Xleaptic", "media transport pkg=" + best.getPackageName() + " key=" + keyCode
+                    + " actions=" + chosenState.getActions() + " state=" + chosenState.getState());
             MediaController.TransportControls controls = best.getTransportControls();
             if (keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) {
                 PlaybackState state = best.getPlaybackState();
-                long actions = state == null ? 0 : state.getActions();
                 boolean playing = state != null && state.getState() == PlaybackState.STATE_PLAYING;
                 if (playing) controls.pause();
                 else controls.play();
@@ -263,6 +272,11 @@ final class MediaState {
         } catch (RuntimeException e) {
             return false;
         }
+    }
+
+    /** Apple Music Android 的 MediaController 可能声明支持 skip 但 TransportControls 实际无效，切歌优先走系统媒体键。 */
+    static boolean prefersMediaKeySkip(String pkg) {
+        return pkg != null && "com.apple.android.music".equalsIgnoreCase(pkg);
     }
 
     private static boolean supportsMediaAction(PlaybackState state, int keyCode) {
