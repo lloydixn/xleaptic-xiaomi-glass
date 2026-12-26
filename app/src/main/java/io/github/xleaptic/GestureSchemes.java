@@ -63,9 +63,26 @@ final class GestureSchemes {
     static Action action(Context context, Scene scene, Gesture gesture) {
         String raw = preferences(context).getString(key(scene, gesture), null);
         if (raw != null) {
-            try { return Action.valueOf(raw); } catch (IllegalArgumentException ignored) {}
+            try {
+                Action stored = Action.valueOf(raw);
+                if (isActionAvailable(scene, stored)) return stored;
+            } catch (IllegalArgumentException ignored) {}
         }
         return defaultAction(scene, gesture);
+    }
+
+    /** 播放时切歌/否则滑屏的自适应动作只在眼镜专属场景提供，日常场景不再显示也不允许生效。 */
+    static boolean isActionAvailable(Scene scene, Action action) {
+        if (action == null) return false;
+        if (scene == Scene.GLASSES) return true;
+        return action != Action.AUTO_SWIPE_UP && action != Action.AUTO_SWIPE_DOWN;
+    }
+
+    static Action[] availableActions(Scene scene) {
+        if (scene == Scene.GLASSES) return Action.values();
+        java.util.ArrayList<Action> list = new java.util.ArrayList<>();
+        for (Action action : Action.values()) if (isActionAvailable(scene, action)) list.add(action);
+        return list.toArray(new Action[0]);
     }
 
     static String argument(Context context, Scene scene, Gesture gesture) {
@@ -73,9 +90,13 @@ final class GestureSchemes {
     }
 
     static String label(Context context, Scene scene, Gesture gesture) {
+        String raw = preferences(context).getString(key(scene, gesture), null);
+        Action action = action(context, scene, gesture);
+        // 旧配置里日常场景若残留 AUTO_SWIPE，忽略其旧标签，按回退后的默认动作显示。
+        if (raw != null && !raw.equals(action.name())) return action.label;
         String custom = preferences(context).getString(key(scene, gesture) + ".label", null);
         if (custom != null && !custom.isEmpty()) return custom;
-        return action(context, scene, gesture).label;
+        return action.label;
     }
 
     static int coordinate(Context context, Scene scene, Gesture gesture, String axis, int fallback) {

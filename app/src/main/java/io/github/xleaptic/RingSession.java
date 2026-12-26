@@ -270,18 +270,23 @@ final class RingSession implements RingClient.Listener {
             if (foreground != null || control != null) pcRelay.send(gesture);
             return;
         }
-        boolean notificationAccess = mediaState.hasNotificationAccess();
         boolean canQueryForeground = control != null;
         String foregroundPackage = canQueryForeground ? control.currentPackage() : null;
-        boolean musicPlaying = mediaState.musicPlaying(foregroundPackage);
-        if (!musicPlaying && notificationAccess && canQueryForeground && mediaState.audioActive()
-                && foregroundPackage == null) {
-            // 通知使用权已授权但 MediaSession 列表为空/过期，且系统音频仍在播放时，
-            // 懒查询一次前台包名，避免把短视频声音误判为音乐，同时修复长时间休眠后切歌失效。
-            String current = control.currentPackage();
-            if (current != null) {
-                foregroundPackage = current;
-                musicPlaying = mediaState.musicPlaying(current);
+        boolean needMusicState = ContextRouter.requiresMusicState(glassesMode, foregroundPackage, context);
+        boolean notificationAccess = false;
+        boolean musicPlaying = false;
+        if (needMusicState) {
+            notificationAccess = mediaState.hasNotificationAccess();
+            musicPlaying = mediaState.musicPlaying(foregroundPackage);
+            if (!musicPlaying && notificationAccess && canQueryForeground && mediaState.audioActive()
+                    && foregroundPackage == null) {
+                // 通知使用权已授权但 MediaSession 列表为空/过期，且系统音频仍在播放时，
+                // 懒查询一次前台包名，避免把短视频声音误判为音乐，同时修复长时间休眠后切歌失效。
+                String current = control.currentPackage();
+                if (current != null) {
+                    foregroundPackage = current;
+                    musicPlaying = mediaState.musicPlaying(current);
+                }
             }
         }
         GestureSchemes.Scene scene = ContextRouter.scene(glassesMode, musicPlaying, foregroundPackage, context);

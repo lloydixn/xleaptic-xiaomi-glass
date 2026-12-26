@@ -39,6 +39,23 @@ final class ContextRouter {
         return GestureSchemes.Scene.SHORT_VIDEO;
     }
 
+    static boolean requiresMusicState(GlassesMode glasses, String foregroundPackage, Context context) {
+        boolean glassesActive = glasses != null && glasses.active();
+        boolean autoSwitch = GestureSchemes.autoSwitch(context);
+        GestureSchemes.Scene current = GestureSchemes.currentScene(context);
+        return requiresMusicState(glassesActive, autoSwitch, current, foregroundPackage);
+    }
+
+    /** 只有眼镜场景（AUTO_SWIPE）或未知前台需要查询媒体播放状态；已知音乐/短视频/桌面可跳过 MediaSession 查询。 */
+    static boolean requiresMusicState(boolean glassesActive, boolean autoSwitch,
+                                      GestureSchemes.Scene currentScene, String foregroundPackage) {
+        if (glassesActive) return true;
+        if (!autoSwitch) return currentScene == GestureSchemes.Scene.GLASSES;
+        return !MediaState.isMusicPackage(foregroundPackage)
+                && !MediaState.isShortVideoPackage(foregroundPackage)
+                && !MediaState.isLauncherPackage(foregroundPackage);
+    }
+
     static void broadcast(Context context, Gesture gesture) {
         if (gesture == null) return;
         context.sendBroadcast(new Intent("io.github.xleaptic.action.RING_GESTURE")

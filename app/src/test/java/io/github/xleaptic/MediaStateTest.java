@@ -92,6 +92,15 @@ public class MediaStateTest {
                 GestureSchemes.Scene.MUSIC, false, null));
         assertEquals(GestureSchemes.Scene.SHORT_VIDEO, ContextRouter.route(false, true,
                 GestureSchemes.Scene.MUSIC, false, "com.example.notes"));
+        // 已知音乐/短视频/桌面场景可跳过 MediaSession 查询；未知前台和眼镜场景需要查询。
+        assertFalse(ContextRouter.requiresMusicState(false, true, GestureSchemes.Scene.MUSIC, "com.ss.android.ugc.aweme"));
+        assertFalse(ContextRouter.requiresMusicState(false, true, GestureSchemes.Scene.MUSIC, "com.netease.cloudmusic"));
+        assertFalse(ContextRouter.requiresMusicState(false, true, GestureSchemes.Scene.MUSIC, "com.miui.home"));
+        assertTrue(ContextRouter.requiresMusicState(false, true, GestureSchemes.Scene.MUSIC, "com.example.notes"));
+        assertTrue(ContextRouter.requiresMusicState(true, true, GestureSchemes.Scene.MUSIC, "com.ss.android.ugc.aweme"));
+        assertTrue(ContextRouter.requiresMusicState(false, false, GestureSchemes.Scene.GLASSES, "com.ss.android.ugc.aweme"));
+        assertFalse(ContextRouter.requiresMusicState(false, false, GestureSchemes.Scene.MUSIC, "com.example.notes"));
+
         // 后台音乐播放时未知前台仍走音乐。
         assertEquals(GestureSchemes.Scene.MUSIC, ContextRouter.route(false, true,
                 GestureSchemes.Scene.SHORT_VIDEO, true, null));
