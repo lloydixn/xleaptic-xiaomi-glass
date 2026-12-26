@@ -33,9 +33,14 @@ public final class RingControlService extends AccessibilityService {
     private static final String TAG = "Xleaptic";
     private static final long[] OVERLAY_RETRY_MS = { 250L, 750L, 1500L };
     private static final long PACKAGE_CACHE_MS = 800L;
+    private static final long TAP_DURATION_MS = 65L;
+    /** 比原来的 150ms 更接近真人滑屏，降低瞬时 fling 速度，视频页切换更稳。 */
+    private static final long SWIPE_DURATION_MS = 220L;
     private RingSession session;
     private volatile String cachedPackage;
     private volatile long cachedAt;
+    private boolean swipeInFlight;
+    private int swipeGeneration;
     private final Handler main = new Handler(Looper.getMainLooper());
     private View keepAliveOverlay;
     private int overlayAttempt;
@@ -221,16 +226,41 @@ public final class RingControlService extends AccessibilityService {
                 Math.max(startX, endX) + 1, Math.max(startY, endY) + 1);
         if (!focusedApp(area, action == Action.SHUTTER ? camera : null)) return false;
 
+        boolean swipe = action == Action.SWIPE_UP || action == Action.SWIPE_DOWN
+                || action == Action.SWIPE_LEFT || action == Action.SWIPE_RIGHT;
+        if (swipe && swipeInFlight) {
+            // 上一次滑屏尚未完成时忽略重叠滑屏，避免视频页动画被打断产生顿挫；返回 true 防止误触发媒体键兜底。
+            Log.i(TAG, "ignore overlapping swipe " + action);
+            return true;
+        }
         Path path = new Path();
         path.moveTo(startX, startY);
         boolean tap = startX == endX && startY == endY;
         if (!tap) path.lineTo(endX, endY);
-        GestureDescription.StrokeDescription stroke = new GestureDescription.StrokeDescription(path, 0, tap ? 65 : 150);
-        if (!dispatchGesture(new GestureDescription.Builder().addStroke(stroke).build(), null, null)) {
+        GestureDescription.StrokeDescription stroke = new GestureDescription.StrokeDescription(
+                path, 0, tap ? TAP_DURATION_MS : SWIPE_DURATION_MS);
+        GestureResultCallback callback = null;
+        int swipeGen = -1;
+        if (swipe) swipeGen = ++swipeGeneration;
+        final int generation = swipeGen;
+        if (swipe) {
+            swipeInFlight = true;
+            callback = new GestureResultCallback() {
+                @Override public void onCompleted(GestureDescription gestureDescription) { finishSwipe(generation); }
+                @Override public void onCancelled(GestureDescription gestureDescription) { finishSwipe(generation); }
+            };
+            main.postDelayed(() -> finishSwipe(generation), SWIPE_DURATION_MS + 400L);
+        }
+        if (!dispatchGesture(new GestureDescription.Builder().addStroke(stroke).build(), callback, null)) {
+            if (swipe) finishSwipe(generation);
             Toast.makeText(this, "系统未接受戒指触控", Toast.LENGTH_SHORT).show();
             return false;
         }
         return true;
+    }
+
+    private void finishSwipe(int generation) {
+        if (generation == swipeGeneration) swipeInFlight = false;
     }
 
     private boolean unlocked() {

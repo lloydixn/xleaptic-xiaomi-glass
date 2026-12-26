@@ -5,6 +5,8 @@ import org.junit.Test;
 import io.github.xleaptic.protocol.Gesture;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 
 public class GestureSchemesTest {
     @Test public void glassesDefaultsMatchXiaoLinkContract() {
@@ -40,5 +42,30 @@ public class GestureSchemesTest {
                 GestureSchemes.defaultAction(GestureSchemes.Scene.SHORT_VIDEO, Gesture.SWIPE_DOWN));
         assertEquals(GestureActions.Action.PLAY,
                 GestureSchemes.defaultAction(GestureSchemes.Scene.SHORT_VIDEO, Gesture.SINGLE_TAP));
+    }
+
+    @Test public void autoSwipeActionsOnlyAvailableInGlassesScene() {
+        assertTrue(GestureSchemes.isActionAvailable(GestureSchemes.Scene.GLASSES, GestureActions.Action.AUTO_SWIPE_UP));
+        assertTrue(GestureSchemes.isActionAvailable(GestureSchemes.Scene.GLASSES, GestureActions.Action.AUTO_SWIPE_DOWN));
+        assertFalse(GestureSchemes.isActionAvailable(GestureSchemes.Scene.MUSIC, GestureActions.Action.AUTO_SWIPE_UP));
+        assertFalse(GestureSchemes.isActionAvailable(GestureSchemes.Scene.MUSIC, GestureActions.Action.AUTO_SWIPE_DOWN));
+        assertFalse(GestureSchemes.isActionAvailable(GestureSchemes.Scene.SHORT_VIDEO, GestureActions.Action.AUTO_SWIPE_UP));
+        assertFalse(GestureSchemes.isActionAvailable(GestureSchemes.Scene.SHORT_VIDEO, GestureActions.Action.AUTO_SWIPE_DOWN));
+
+        boolean musicHasAuto = false;
+        for (GestureActions.Action action : GestureSchemes.availableActions(GestureSchemes.Scene.MUSIC)) {
+            if (action == GestureActions.Action.AUTO_SWIPE_UP || action == GestureActions.Action.AUTO_SWIPE_DOWN) musicHasAuto = true;
+        }
+        assertFalse(musicHasAuto);
+        boolean shortVideoHasAuto = false;
+        for (GestureActions.Action action : GestureSchemes.availableActions(GestureSchemes.Scene.SHORT_VIDEO)) {
+            if (action == GestureActions.Action.AUTO_SWIPE_UP || action == GestureActions.Action.AUTO_SWIPE_DOWN) shortVideoHasAuto = true;
+        }
+        assertFalse(shortVideoHasAuto);
+        boolean glassesHasAuto = false;
+        for (GestureActions.Action action : GestureSchemes.availableActions(GestureSchemes.Scene.GLASSES)) {
+            if (action == GestureActions.Action.AUTO_SWIPE_UP || action == GestureActions.Action.AUTO_SWIPE_DOWN) glassesHasAuto = true;
+        }
+        assertTrue(glassesHasAuto);
     }
 }

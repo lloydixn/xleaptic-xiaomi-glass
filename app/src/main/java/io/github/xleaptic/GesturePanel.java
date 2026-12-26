@@ -229,10 +229,14 @@ final class GesturePanel {
 
     private void pickSceneAction(Gesture gesture) {
         if (editingScene == null) return;
-        Action[] values = Action.values();
+        Action[] values = GestureSchemes.availableActions(editingScene);
         String[] options = new String[values.length];
-        for (int i = 0; i < values.length; i++) options[i] = values[i].label;
-        int current = GestureSchemes.action(activity, editingScene, gesture).ordinal();
+        int current = 0;
+        Action selectedAction = GestureSchemes.action(activity, editingScene, gesture);
+        for (int i = 0; i < values.length; i++) {
+            options[i] = values[i].label;
+            if (values[i] == selectedAction) current = i;
+        }
         editor = new AlertDialog.Builder(activity).setTitle(label(gesture) + "执行的动作")
                 .setSingleChoiceItems(options, current, (dialog, i) -> {
                     dialog.dismiss();

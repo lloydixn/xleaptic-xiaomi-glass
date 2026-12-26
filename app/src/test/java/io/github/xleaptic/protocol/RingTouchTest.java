@@ -3,6 +3,7 @@ package io.github.xleaptic.protocol;
 import org.junit.Test;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import static org.junit.Assert.*;
 
@@ -49,5 +50,15 @@ public class RingTouchTest {
         touch.reset();
         touch.flush(events::add);
         assertEquals(Arrays.asList(Gesture.SINGLE_TAP, Gesture.SWIPE_UP, Gesture.SWIPE_DOWN, Gesture.LONG_PRESS), events);
+    }
+
+    @Test public void tripleTapStillTriggersImmediatelyWithinReducedWindow() {
+        RingTouch touch = new RingTouch();
+        List<Gesture> events = new ArrayList<>();
+        touch.accept(3, 0, events::add);
+        touch.accept(3, 390, events::add);
+        touch.accept(3, 780, events::add);
+        assertEquals(Collections.singletonList(Gesture.TRIPLE_TAP), events);
+        assertFalse(touch.hasPendingTaps());
     }
 }
