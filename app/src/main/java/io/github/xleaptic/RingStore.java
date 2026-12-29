@@ -18,6 +18,7 @@ import java.util.Set;
 import java.util.TreeSet;
 
 import io.github.xleaptic.protocol.Sample;
+import io.github.xleaptic.protocol.SampleTimeGuard;
 
 final class RingStore extends SQLiteOpenHelper {
     static final int HEALTH = 1, INTERVALS = 2;
@@ -47,9 +48,12 @@ final class RingStore extends SQLiteOpenHelper {
         Set<String> healthDays = new TreeSet<>();
         Set<String> intervalsDays = new TreeSet<>();
         List<Long> changedHeart = new ArrayList<>();
+        // T19：未来时间样本一律拒绝落库（全指标兜底；解码端已有 >now 过滤）。
+        long nowMillis = System.currentTimeMillis();
         db.beginTransaction();
         try (SQLiteStatement insert = db.compileStatement("INSERT OR REPLACE INTO sample VALUES(?,?,?,?,?,?)")) {
             for (Sample s : samples) {
+                if (SampleTimeGuard.isFuture(s, nowMillis)) continue;
                 String day = (s.wakeDate != null ? s.wakeDate
                         : Instant.ofEpochMilli(s.startMillis).atZone(zone).toLocalDate()).toString();
                 boolean health = (targets & HEALTH) != 0 && exportsToHealth(s.metric);
@@ -196,7 +200,17 @@ final class RingStore extends SQLiteOpenHelper {
                         metric.equals(Sample.SLEEP) ? day : null));
             }
         }
-        return new DayLog(day, result);
+        // T19：读库统一丢弃存量未来样本（start > 当前时刻）——压力「未来桶」不再进入 DayLog/聚合/图表；
+        // 非破坏性过滤，不删除设备 DB 中已落库的行（删除需 Lux 审批）。
+        return new DayLog(day, SampleTimeGuard.withoutFuture(result, System.currentTimeMillis()));
+    }
+
+    /** Whether at least one sample is stored for this ring and local day (used by SyncPlanner gap days). */
+    boolean hasSamples(String ring, LocalDate day) {
+        try (Cursor c = getReadableDatabase().rawQuery(
+                "SELECT 1 FROM sample WHERE ring=? AND day=? LIMIT 1", new String[]{ring, day.toString()})) {
+            return c.moveToFirst();
+        }
     }
 
     JSONObject wellness(String ring, LocalDate date) throws JSONException {

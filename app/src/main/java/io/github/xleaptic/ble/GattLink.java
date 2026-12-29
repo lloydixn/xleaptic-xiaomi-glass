@@ -19,6 +19,7 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.ParcelUuid;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.UUID;
 
@@ -33,6 +34,11 @@ final class GattLink {
     private static final UUID SERIAL_TX = uuid("de5bf72a-d711-4e47-af26-65e3012a5dc7");
     private static final UUID SERIAL_RX = uuid("de5bf729-d711-4e47-af26-65e3012a5dc7");
     private static final UUID CCCD = uuid("00002902-0000-1000-8000-00805f9b34fb");
+    /** Standard Device Information Service — evidence CommandHandle / 01_architecture. */
+    private static final UUID DIS_SERVICE = uuid("0000180a-0000-1000-8000-00805f9b34fb");
+    private static final UUID CHAR_FIRMWARE = uuid("00002a26-0000-1000-8000-00805f9b34fb");
+    private static final UUID CHAR_HARDWARE = uuid("00002a27-0000-1000-8000-00805f9b34fb");
+    private static final UUID CHAR_SOFTWARE = uuid("00002a28-0000-1000-8000-00805f9b34fb");
 
     private final Context context;
     private final Handler main;
@@ -48,6 +54,10 @@ final class GattLink {
     private Runnable timer;
     private boolean serialReady;
     private boolean highPriority = true;
+    private BluetoothGattCharacteristic disFirmware, disHardware, disSoftware, pendingRead;
+    private int disIndex;
+    private boolean disFinished;
+    private final String[] disValues = new String[3];
 
     GattLink(Context context, Handler main, RingClient owner) {
         this.context = context.getApplicationContext();
@@ -183,9 +193,13 @@ final class GattLink {
                     commandRx = command.getCharacteristic(COMMAND_RX);
                 }
                 if (!canWrite(commandTx) || commandRx == null) {
-                    fail("设备缺少 Leaptic 命令通道");
+                    fail("设备缺少命令通道");
                     return;
                 }
+                BluetoothGattService dis = source.getService(DIS_SERVICE);
+                disFirmware = dis == null ? null : dis.getCharacteristic(CHAR_FIRMWARE);
+                disHardware = dis == null ? null : dis.getCharacteristic(CHAR_HARDWARE);
+                disSoftware = dis == null ? null : dis.getCharacteristic(CHAR_SOFTWARE);
                 // 亮屏时请求较短连接间隔保证触控灵敏；息屏为均衡间隔以降低后台耗电。
                 try {
                     source.requestConnectionPriority(highPriority
@@ -216,7 +230,7 @@ final class GattLink {
                     serialReady = status == BluetoothGatt.GATT_SUCCESS;
                 }
                 cancelTimer();
-                owner.ready();
+                startDisReads();
             });
         }
 
@@ -239,6 +253,17 @@ final class GattLink {
         @Override public void onCharacteristicChanged(BluetoothGatt source, BluetoothGattCharacteristic c) {
             byte[] value = c.getValue();
             if (value != null) notification(source, c, value.clone());
+        }
+
+        @Override public void onCharacteristicRead(BluetoothGatt source, BluetoothGattCharacteristic c,
+                                                   int status) {
+            byte[] value = c.getValue();
+            dispatch(source, () -> onDisRead(c, status, value));
+        }
+
+        @Override public void onCharacteristicRead(BluetoothGatt source, BluetoothGattCharacteristic c,
+                                                   byte[] value, int status) {
+            dispatch(source, () -> onDisRead(c, status, value));
         }
     };
 
@@ -305,6 +330,65 @@ final class GattLink {
         return queued;
     }
 
+    /** Read DIS 2A26/2A27/2A28 before READY; timeout or missing chars still proceed. */
+    private void startDisReads() {
+        disIndex = 0;
+        disFinished = false;
+        disValues[0] = disValues[1] = disValues[2] = null;
+        pendingRead = null;
+        after(3000, this::finishDisAndReady);
+        readNextDis();
+    }
+
+    private void readNextDis() {
+        if (disFinished || gatt == null) return;
+        while (disIndex < 3) {
+            BluetoothGattCharacteristic next =
+                    disIndex == 0 ? disFirmware : disIndex == 1 ? disHardware : disSoftware;
+            if (next == null) {
+                disIndex++;
+                continue;
+            }
+            boolean queued;
+            try {
+                if (Build.VERSION.SDK_INT >= 33) {
+                    queued = gatt.readCharacteristic(next);
+                } else {
+                    queued = gatt.readCharacteristic(next);
+                }
+            } catch (SecurityException ex) {
+                finishDisAndReady();
+                return;
+            }
+            if (!queued) {
+                disIndex++;
+                continue;
+            }
+            pendingRead = next;
+            return;
+        }
+        finishDisAndReady();
+    }
+
+    private void onDisRead(BluetoothGattCharacteristic c, int status, byte[] value) {
+        if (disFinished || c != pendingRead) return;
+        pendingRead = null;
+        if (status == BluetoothGatt.GATT_SUCCESS && value != null && disIndex >= 0 && disIndex < 3) {
+            disValues[disIndex] = new String(value, StandardCharsets.UTF_8).trim();
+        }
+        disIndex++;
+        readNextDis();
+    }
+
+    private void finishDisAndReady() {
+        if (disFinished || gatt == null) return;
+        disFinished = true;
+        cancelTimer();
+        pendingRead = null;
+        owner.onDisInfo(disValues[0], disValues[1], disValues[2]);
+        owner.ready();
+    }
+
     private void fail(String message) {
         close();
         owner.idle(message);
@@ -320,6 +404,8 @@ final class GattLink {
         gatt = null;
         pendingCccd = null;
         commandTx = commandRx = serialTx = serialRx = pendingTx = null;
+        disFirmware = disHardware = disSoftware = pendingRead = null;
+        disFinished = false;
         serialReady = false;
         // A permission revocation can arrive between two callbacks. Always release local state.
         try {

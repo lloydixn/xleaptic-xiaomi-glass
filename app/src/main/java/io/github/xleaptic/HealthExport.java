@@ -30,10 +30,10 @@ import io.github.xleaptic.protocol.Sample;
 
 @TargetApi(34)
 final class HealthExport {
-    private static final String[] METRICS = {Sample.HEART_RATE, Sample.STEPS, Sample.SPO2, Sample.SLEEP};
+    private static final String[] METRICS = {Sample.HEART_RATE, Sample.STEPS, Sample.SPO2, Sample.SLEEP, Sample.TEMPERATURE};
     private static final String[] PERMISSIONS = {"android.permission.health.WRITE_HEART_RATE",
             "android.permission.health.WRITE_STEPS", "android.permission.health.WRITE_OXYGEN_SATURATION",
-            "android.permission.health.WRITE_SLEEP"};
+            "android.permission.health.WRITE_SLEEP", "android.permission.health.WRITE_BODY_TEMPERATURE"};
     private static final int BATCH = 500;
 
     enum State { DONE, PARTIAL, BLOCKED, RETRY, FAILED, STOPPED }
@@ -109,6 +109,14 @@ final class HealthExport {
                         if (metric.equals(Sample.STEPS)) {
                             records.add(new StepsRecord.Builder(meta, start, Instant.ofEpochMilli(s.endMillis),
                                     Math.round(s.value)).build());
+                        } else if (metric.equals(Sample.TEMPERATURE)) {
+                            // History temperature is stored as Celsius: official (v + 200) / 10.
+                            // HRV statistic is not conclusive, so HRV is not written. Pressure is not written.
+                            if (s.value > 0 && s.value <= 100) {
+                                records.add(new BodyTemperatureRecord.Builder(meta, start,
+                                        BodyTemperatureMeasurementLocation.MEASUREMENT_LOCATION_FINGER,
+                                        android.health.connect.datatypes.units.Temperature.fromCelsius(s.value)).build());
+                            }
                         } else {
                             records.add(new OxygenSaturationRecord.Builder(meta, start, Percentage.fromValue(s.value)).build());
                         }

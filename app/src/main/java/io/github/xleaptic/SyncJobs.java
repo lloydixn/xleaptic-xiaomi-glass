@@ -17,7 +17,9 @@ final class SyncJobs {
     static synchronized void reconcile(Context context, SyncSettings settings) {
         String ring = settings.ring();
         JobScheduler scheduler = context.getSystemService(JobScheduler.class);
-        if (settings.collects(ring)) schedule(context, scheduler, settings, ring, CAPTURE, 0);
+        if (SyncPlanner.backgroundCaptureEnabled(settings.collects(ring))
+                && backgroundScheduleAllows(context, settings))
+            schedule(context, scheduler, settings, ring, CAPTURE, 0);
         else scheduler.cancel(CAPTURE);
         if (!matches(scheduler.getPendingJob(HEALTH), ring) || !settings.enabled(ring, RingStore.HEALTH))
             scheduler.cancel(HEALTH);
@@ -42,7 +44,7 @@ final class SyncJobs {
         extras.putString(RING, ring);
         JobInfo.Builder builder = new JobInfo.Builder(id, new ComponentName(context, SyncJob.class))
                 .setPersisted(true).setExtras(extras);
-        if (id == CAPTURE) builder.setPeriodic(TimeUnit.HOURS.toMillis(1));
+        if (id == CAPTURE) builder.setPeriodic(SyncPlanner.BACKGROUND_CAPTURE_PERIOD_MS);
         else {
             builder.setMinimumLatency(TimeUnit.SECONDS.toMillis(5))
                     .setBackoffCriteria(TimeUnit.MINUTES.toMillis(15), JobInfo.BACKOFF_POLICY_EXPONENTIAL);
@@ -54,5 +56,13 @@ final class SyncJobs {
             Log.w(TAG, "无法安排后台任务 " + id + ": " + e.getClass().getSimpleName());
         }
         settings.status(ring, target, "系统未接受后台任务");
+    }
+
+    /** Night power saving / charging pause — keeps collects; only skips CAPTURE while paused. */
+    static boolean backgroundScheduleAllows(Context context, SyncSettings settings) {
+        SyncScheduleSettings schedule = new SyncScheduleSettings(context);
+        String mac = settings.ring();
+        DeviceInfoStore info = new DeviceInfoStore(context);
+        return schedule.allowBackgroundCaptureNow(info.charging(mac), info.chargingKnown(mac));
     }
 }

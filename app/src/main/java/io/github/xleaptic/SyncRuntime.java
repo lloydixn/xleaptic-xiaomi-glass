@@ -31,6 +31,8 @@ final class SyncRuntime {
     void save(Context context, String ring, List<Sample> samples, ZoneId zone, boolean complete) {
         db.save(ring, samples, zone, settings.targets(ring));
         settings.collected(ring, complete, !samples.isEmpty());
+        // T21：同步保存完成（前台/手动/后台采集均经此入口）→ 常驻通知「最近同步」按需刷新（不轮询）。
+        GestureKeepAliveService.refreshStatus(context);
         SyncJobs.requestExports(context, settings, ring);
     }
 }

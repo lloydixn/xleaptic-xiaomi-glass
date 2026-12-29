@@ -44,7 +44,7 @@ public final class DeviceDialogs {
                 if (ring.alarmSlotsRejected()) {
                     bulkAlarms(activity,ring,address,connection);
                 } else {
-                    new AlertDialog.Builder(activity).setTitle("未读到戒指闹钟")
+                    new AlertDialog.Builder(new android.view.ContextThemeWrapper(activity, io.github.xleaptic.ThemeEngine.dialogStyle(activity))).setTitle("未读到戒指闹钟")
                             .setMessage("设备页显示了读取结果。也可在手机上定时，到点连接戒指并发送震动。")
                             .setPositiveButton("手机定时", (d,w) -> phoneAlarms(activity,address,false))
                             .setNegativeButton("关闭", null).show();
@@ -58,7 +58,7 @@ public final class DeviceDialogs {
                         + " · " + repeat(alarm.weekMask) + (alarm.enabled ? " · 已启用" : " · 已关闭");
                 names[i] = "槽位 " + (alarm.index + 1) + "　" + description;
             }
-            new AlertDialog.Builder(activity)
+            new AlertDialog.Builder(new android.view.ContextThemeWrapper(activity, io.github.xleaptic.ThemeEngine.dialogStyle(activity)))
                     .setTitle("戒指闹钟")
                     .setItems(names, (d, index) -> {
                         if (!available(activity,ring,connection)) return;
@@ -92,7 +92,7 @@ public final class DeviceDialogs {
                         + (a.enabled ? " · 已启用" : " · 已关闭") + (label.isEmpty() ? "" : " · " + label));
             }
             if (table.size() < 255) rows.add("添加内置闹钟");
-            new AlertDialog.Builder(activity).setTitle("戒指内置闹钟")
+            new AlertDialog.Builder(new android.view.ContextThemeWrapper(activity, io.github.xleaptic.ThemeEngine.dialogStyle(activity))).setTitle("戒指内置闹钟")
                     .setItems(rows.toArray(new String[0]),(d,i) -> {
                         if (!available(activity,ring,connection)) return;
                         boolean fresh = i == table.size();
@@ -135,7 +135,7 @@ public final class DeviceDialogs {
         body.addView(intro);
         android.widget.ScrollView scroll = new android.widget.ScrollView(activity);
         scroll.addView(body);
-        AlertDialog dialog = new AlertDialog.Builder(activity).setTitle("手机定时 · 戒指震动")
+        AlertDialog dialog = new AlertDialog.Builder(new android.view.ContextThemeWrapper(activity, io.github.xleaptic.ThemeEngine.dialogStyle(activity))).setTitle("手机定时 · 戒指震动")
                 .setView(scroll).setNegativeButton("关闭",null).create();
         for (int i = 0; i < labels.size(); i++) {
             final boolean create = i == alarms.size();
@@ -164,7 +164,7 @@ public final class DeviceDialogs {
             return false;
         }
         if (alarm.enabled && !PhoneAlarms.canSchedule(activity) && Build.VERSION.SDK_INT >= 31) {
-            new AlertDialog.Builder(activity).setTitle("允许闹钟和提醒")
+            new AlertDialog.Builder(new android.view.ContextThemeWrapper(activity, io.github.xleaptic.ThemeEngine.dialogStyle(activity))).setTitle("允许闹钟和提醒")
                     .setMessage("在系统设置中允许 " + activity.getString(R.string.app_name) + " 设置精确闹钟，返回后点保存。")
                     .setPositiveButton("打开设置",(d,w) -> activity.startActivity(new Intent(
                             Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,Uri.parse("package:" + activity.getPackageName()))))
@@ -233,7 +233,7 @@ public final class DeviceDialogs {
         days.setOnClickListener(v -> {
             boolean[] checks = new boolean[7];
             for (int i = 0; i < checks.length; i++) checks[i] = (mask[0] & (1 << i)) != 0;
-            new AlertDialog.Builder(activity).setTitle("重复日期")
+            new AlertDialog.Builder(new android.view.ContextThemeWrapper(activity, io.github.xleaptic.ThemeEngine.dialogStyle(activity))).setTitle("重复日期")
                     .setMultiChoiceItems(DAYS, checks, (d, i, checked) -> checks[i] = checked)
                     .setPositiveButton("确定", (d, which) -> {
                         mask[0] = 0;
@@ -244,7 +244,7 @@ public final class DeviceDialogs {
                     }).setNegativeButton("取消", null).show();
         });
         layout.addView(days);
-        AlertDialog.Builder editor = new AlertDialog.Builder(activity)
+        AlertDialog.Builder editor = new AlertDialog.Builder(new android.view.ContextThemeWrapper(activity, io.github.xleaptic.ThemeEngine.dialogStyle(activity)))
                 .setTitle(title + " · 闹钟 " + (slot.index + 1)).setView(layout)
                 .setPositiveButton("保存", null).setNegativeButton("取消", null);
         if (!fresh) editor.setNeutralButton("删除", (d, which) -> clear.run());

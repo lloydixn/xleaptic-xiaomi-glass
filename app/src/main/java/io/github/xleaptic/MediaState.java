@@ -8,6 +8,8 @@ import android.media.session.MediaController;
 import android.media.session.MediaSessionManager;
 import android.media.session.PlaybackState;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.Settings;
 import android.text.TextUtils;
 import android.util.Log;
@@ -19,6 +21,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
  * 读取系统媒体会话，判断「后台是否有音乐在播放」。
@@ -93,6 +96,56 @@ final class MediaState {
     private final AudioManager audio;
     private final MediaSessionManager sessions;
     private final ComponentName listener;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final CopyOnWriteArrayList<Runnable> listeners = new CopyOnWriteArrayList<>();
+    private String lastSignature = "";
+    private final Runnable poll = new Runnable() {
+        @Override public void run() {
+            if (listeners.isEmpty()) return;
+            String signature = snapshotSignature();
+            if (!signature.equals(lastSignature)) {
+                lastSignature = signature;
+                notifyListeners();
+            }
+            main.postDelayed(this, 1000L);
+        }
+    };
+
+    /** Lightweight change listener for pages (polled once per second only while someone listens). */
+    void addListener(Runnable listener) {
+        if (listener == null || listeners.contains(listener)) return;
+        listeners.add(listener);
+        main.removeCallbacks(poll);
+        lastSignature = snapshotSignature();
+        main.postDelayed(poll, 1000L);
+    }
+
+    void removeListener(Runnable listener) {
+        if (listener == null) return;
+        listeners.remove(listener);
+        if (listeners.isEmpty()) main.removeCallbacks(poll);
+    }
+
+    private String snapshotSignature() {
+        StringBuilder builder = new StringBuilder();
+        boolean access = hasNotificationAccess();
+        builder.append(audioActive()).append('|').append(access).append('|');
+        if (access) {
+            List<Session> list = activeSessions();
+            if (list != null) {
+                for (Session session : list) builder.append(session.pkg).append(':').append(session.state).append(',');
+            }
+        }
+        return builder.toString();
+    }
+
+    private void notifyListeners() {
+        for (Runnable listener : listeners) {
+            try {
+                listener.run();
+            } catch (RuntimeException ignored) {}
+        }
+    }
 
     private MediaState(Context context) {
         this.context = context.getApplicationContext();

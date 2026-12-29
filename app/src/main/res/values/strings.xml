@@ -1,4 +1,7 @@
 <resources>
-    <string name="app_name">xleaptic fix</string>
-    <string name="media_listener_label">xLeaptic 媒体识别</string>
+    <string name="app_name">戒指助手</string>
+    <string name="media_listener_label">戒指媒体识别</string>
+    <string name="page_health">健康</string>
+    <string name="page_gesture">手势</string>
+    <string name="page_my">我的</string>
 </resources>

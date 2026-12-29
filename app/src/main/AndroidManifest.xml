@@ -10,6 +10,7 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
@@ -21,6 +22,7 @@
     <uses-permission android:name="android.permission.health.WRITE_STEPS" />
     <uses-permission android:name="android.permission.health.WRITE_SLEEP" />
     <uses-permission android:name="android.permission.health.WRITE_OXYGEN_SATURATION" />
+    <uses-permission android:name="android.permission.health.WRITE_BODY_TEMPERATURE" />
 
     <queries>
         <intent>
@@ -42,7 +44,7 @@
             android:stopWithTask="false"
             android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="保持 Leaptic 戒指手势蓝牙连接与后台识别" />
+                android:value="保持戒指手势蓝牙连接与后台识别" />
         </service>
         <service android:name=".GestureWatchdogJobService" android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
@@ -79,6 +81,16 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
+        <activity android:name=".AppearanceActivity" android:exported="false"
+            android:label="外观" android:theme="@style/AppTheme" />
+        <activity android:name=".MetricDetailActivity" android:exported="false"
+            android:label="健康详情" android:theme="@style/AppTheme" />
+        <activity android:name=".TodayStatusActivity" android:exported="false"
+            android:label="今日状态" android:theme="@style/AppTheme" />
+        <activity android:name=".SyncScheduleActivity" android:exported="false"
+            android:label="定时关闭同步" android:theme="@style/AppTheme" />
+        <activity android:name=".ReminderSettingsActivity" android:exported="false"
+            android:label="来电与消息提醒" android:theme="@style/AppTheme" />
         <activity android:name=".OtherSettingsActivity" android:exported="false"
             android:label="其他设置" android:theme="@style/AppTheme" />
         <activity android:name=".SchemeScopeActivity" android:exported="false"
@@ -93,5 +105,14 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <receiver android:name=".SyncScheduleReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="io.github.xleaptic.SYNC_SCHEDULE_TICK" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

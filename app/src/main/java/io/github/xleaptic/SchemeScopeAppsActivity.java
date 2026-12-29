@@ -13,7 +13,6 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ListView;
-import android.widget.Switch;
 import android.widget.TextView;
 
 import java.util.ArrayList;
@@ -28,8 +27,8 @@ public final class SchemeScopeAppsActivity extends Activity {
 
     private static final class Holder {
         final TextView label, pkg;
-        final Switch toggle;
-        Holder(TextView label, TextView pkg, Switch toggle) {
+        final ThemedSwitch toggle;
+        Holder(TextView label, TextView pkg, ThemedSwitch toggle) {
             this.label = label; this.pkg = pkg; this.toggle = toggle;
         }
     }
@@ -46,10 +45,12 @@ public final class SchemeScopeAppsActivity extends Activity {
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        ThemeEngine.apply(this);
         ui = new Ui(this);
         scene = parseScene(getIntent() == null ? null : getIntent().getStringExtra(EXTRA_SCENE));
         LinearLayout root = ui.col();
-        root.setBackgroundColor(Ui.PAPER);
+        root.setBackgroundColor(Ui.BG);
+        GlassBackground.applyPageBackground(root, this);
         if (android.os.Build.VERSION.SDK_INT >= 35) {
             root.setOnApplyWindowInsetsListener((v, insets) -> {
                 android.graphics.Insets bars = insets.getInsets(android.view.WindowInsets.Type.systemBars()
@@ -60,16 +61,13 @@ public final class SchemeScopeAppsActivity extends Activity {
         }
         LinearLayout heading = ui.row();
         ui.pad(heading, 20, 12);
-        TextView back = ui.text("‹  方案作用域", 14, Ui.GREEN, true);
+        TextView back = ui.text("‹  方案作用域", 14, Ui.PRIMARY, true);
         ui.pad(back, 0, 8);
         back.setOnClickListener(v -> finish());
         heading.addView(back);
         ui.gap(heading, 10);
-        TextView title = ui.text(scene.label + "作用域", 22, Ui.INK, true);
+        TextView title = ui.text(scene.label + "作用域", 22, Ui.TEXT, true);
         ui.flex(heading, title);
-        TextView brand = ui.text(getString(R.string.app_name), 15, Ui.GREEN, true);
-        brand.setTypeface(android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD_ITALIC));
-        heading.addView(brand);
         root.addView(heading);
 
         LinearLayout body = ui.col();
@@ -80,15 +78,18 @@ public final class SchemeScopeAppsActivity extends Activity {
         } else {
             description = "勾选后，这些 App 在前台时自动使用「" + scene.label + "」；未自定义时沿用内置识别名单。保存后立即生效。";
         }
-        body.addView(ui.text(description, 13, Ui.MUTED, false));
+        body.addView(ui.text(description, 13, Ui.TEXT2, false));
         ui.gap(body, 8);
         EditText search = new EditText(this);
         search.setHint("搜索应用名称或包名");
+        search.setTextColor(Ui.TEXT);
+        search.setHintTextColor(Ui.TEXT2);
         search.setSingleLine(true);
         search.setInputType(InputType.TYPE_CLASS_TEXT);
+        search.setTextSize(15);
         body.addView(search);
         ui.gap(body, 4);
-        count = ui.text("", 12, Ui.MUTED, false);
+        count = ui.text("", 12, Ui.TEXT2, false);
         body.addView(count);
         ui.gap(body, 4);
         ListView list = new ListView(this);
@@ -189,16 +190,16 @@ public final class SchemeScopeAppsActivity extends Activity {
             if (convertView == null) {
                 row = ui.row();
                 ui.pad(row, 12, 8);
-                row.setBackground(ui.shape(Ui.WHITE, 12));
+                row.setBackground(ui.shape(Ui.CARD, 12));
                 row.setLayoutParams(new AbsListView.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
                 LinearLayout texts = ui.col();
-                TextView label = ui.text("", 15, Ui.INK, false);
-                TextView pkg = ui.text("", 11, Ui.MUTED, false);
+                TextView label = ui.text("", 15, Ui.TEXT, false);
+                TextView pkg = ui.text("", 12, Ui.TEXT2, false);
                 texts.addView(label);
                 texts.addView(pkg);
                 ui.flex(row, texts);
-                Switch toggle = new Switch(SchemeScopeAppsActivity.this);
+                ThemedSwitch toggle = new ThemedSwitch(SchemeScopeAppsActivity.this);
                 toggle.setClickable(false);
                 toggle.setFocusable(false);
                 row.addView(toggle);
@@ -212,10 +213,10 @@ public final class SchemeScopeAppsActivity extends Activity {
             boolean checked = selected.contains(entry.pkg.toLowerCase(Locale.ROOT));
             holder.label.setText(entry.label);
             holder.pkg.setText(entry.pkg);
-            holder.label.setTextColor(checked ? Ui.WHITE : Ui.INK);
-            holder.pkg.setTextColor(checked ? Ui.MINT : Ui.MUTED);
+            holder.label.setTextColor(checked ? Ui.ON_PRIMARY_CONTAINER : Ui.TEXT);
+            holder.pkg.setTextColor(checked ? Ui.ON_PRIMARY_CONTAINER : Ui.TEXT2);
             holder.toggle.setChecked(checked);
-            row.setBackground(ui.shape(checked ? Ui.FOREST : Ui.WHITE, 12));
+            row.setBackground(ui.shape(checked ? Ui.PRIMARY_CONTAINER : Ui.CARD, 12));
             row.setOnClickListener(v -> toggle(entry));
             return row;
         }

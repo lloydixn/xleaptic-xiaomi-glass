@@ -48,7 +48,7 @@ public final class RingProtocol {
                         (int) (seconds >> 16), (int) (seconds >> 24));
             case 55:
             case 57:
-                return command(opcode, dayOffset);
+                return command(opcode, dayOffset & 0xff);
             case 67:
                 return command(opcode, dayOffset, 15, 0, 95, 1);
             default:
@@ -56,13 +56,56 @@ public final class RingProtocol {
         }
     }
 
-    public static byte[] serialRequest(int action, int days) {
-        switch (action) {
-            case 39: return envelope(action, new byte[]{(byte) days, 1});
-            case 37:
-            case 42: return envelope(action, new byte[]{(byte) days});
-            default: throw new IllegalArgumentException("Unknown serial action " + action);
-        }
+    /**
+     * History request payload is the day offset (daysAgo) in a single byte for pressure 55 / HRV 57,
+     * matching the vendor {@code PressureReq((byte) dayIndex)} / {@code HRVReq((byte) daysAgo)}.
+     * One request fetches one whole day; the ring streams all pages for that day by itself.
+     */
+    public static byte[] historyRequest(int opcode, int daysAgo) {
+        if (opcode != 55 && opcode != 57) throw new IllegalArgumentException("Not a day-request opcode " + opcode);
+        return command(opcode, daysAgo & 0xff);
+    }
+
+    /** BigData history request: 1-byte daysBack payload (temperature 37 / SpO2 42). */
+    public static byte[] serialRequest(int action, int daysBack) {
+        return envelope(action, new byte[]{(byte) (daysBack & 0xff)});
+    }
+
+    /** Sleep main protocol (action 39): 2-byte payload {daysBack, napFlag=1}. */
+    public static byte[] sleepRequest(int daysBack) {
+        return envelope(39, new byte[]{(byte) (daysBack & 0xff), 1});
+    }
+
+    /** Sleep fallback protocol after timeout: 1-byte payload {daysBack}. */
+    public static byte[] sleepFallbackRequest(int daysBack) {
+        return envelope(39, new byte[]{(byte) (daysBack & 0xff)});
+    }
+
+    /**
+     * Pressure BigData action 123 request: 5-byte {0x01, le32(dayStartUnixSeconds)}.
+     * The timestamp follows the ring wall-clock convention (local date midnight treated as UTC),
+     * i.e. {@code date.toEpochDay() * 86400L}.
+     */
+    public static byte[] pressureBigDataRequest(long dayStartUnixSeconds) {
+        return envelope(123, new byte[]{
+                0x01,
+                (byte) dayStartUnixSeconds,
+                (byte) (dayStartUnixSeconds >> 8),
+                (byte) (dayStartUnixSeconds >> 16),
+                (byte) (dayStartUnixSeconds >> 24)
+        });
+    }
+
+    /** BigData request envelope without payload: {@code BC id 00 00 FF FF}. */
+    public static byte[] bigDataRequest(int id) {
+        byte[] frame = new byte[6];
+        frame[0] = (byte) 0xbc;
+        frame[1] = (byte) id;
+        frame[2] = 0;
+        frame[3] = 0;
+        frame[4] = (byte) 0xff;
+        frame[5] = (byte) 0xff;
+        return frame;
     }
 
     static byte[] envelope(int action, byte[] data) {
@@ -92,11 +135,30 @@ public final class RingProtocol {
         return (frame[pos] & 255) | ((frame[pos + 1] & 255) << 8);
     }
 
-    public static int battery(byte[] frame) {
+    /**
+     * Battery reply (opcode 3). Evidence BatteryRsp / 02 §5:
+     * payload[0]=percent, payload[1]==1 means charging → frame[1], frame[2].
+     */
+    public static final class Battery {
+        public final int percent;
+        public final boolean charging;
+
+        public Battery(int percent, boolean charging) {
+            this.percent = percent;
+            this.charging = charging;
+        }
+    }
+
+    public static Battery batteryInfo(byte[] frame) {
         requireReply(frame, 3);
         int percent = frame[1] & 255;
         if (percent > 100) throw new IllegalArgumentException("Invalid battery percentage " + percent);
-        return percent;
+        boolean charging = frame.length > 2 && (frame[2] & 255) == 1;
+        return new Battery(percent, charging);
+    }
+
+    public static int battery(byte[] frame) {
+        return batteryInfo(frame).percent;
     }
 
     public static int todaySteps(byte[] frame) {

@@ -20,17 +20,21 @@ final class AutoSyncDialog {
     static final int HEALTH_PERMISSION = 14;
 
     static void show(Activity activity, Ui ui, SyncRuntime runtime, String ring, Runnable updated) {
+        show(activity, ui, runtime, ring, updated, null);
+    }
+
+    static void show(Activity activity, Ui ui, SyncRuntime runtime, String ring, Runnable updated, LinearLayout extras) {
         SyncSettings settings = runtime.settings;
         LinearLayout panel = ui.col();
         ui.pad(panel, 22, 8);
-        panel.addView(ui.text("约每小时尝试连接这枚戒指。Android 可能延后执行。首次补拉近两天；启用自动导出时会补送近两天的本机记录。", 15, Ui.INK, false));
+        panel.addView(ui.text("约每小时尝试连接这枚戒指。Android 可能延后执行。首次补拉近两天；启用自动导出时会补送近两天的本机记录。", 15, Ui.TEXT, false));
         CheckBox local = check(activity, panel, "后台采集并保存到本机", settings.collects(ring));
         boolean healthAvailable = Build.VERSION.SDK_INT >= 34 && HealthExport.available(activity);
         CheckBox health = check(activity, panel, "自动写入 Health Connect", settings.enabled(ring, RingStore.HEALTH));
         panel.addView(ui.text(healthAvailable ? "心率、分段步数、血氧和睡眠。只写入获授权的类型。"
-                : "需要提供 Health Connect 的 Android 14 或更高版本。", 13, Ui.MUTED, false));
+                : "需要提供 Health Connect 的 Android 14 或更高版本。", 13, Ui.TEXT2, false));
         CheckBox cloud = check(activity, panel, "自动上传到 Intervals.icu", settings.enabled(ring, RingStore.INTERVALS));
-        panel.addView(ui.text("日步数、HRV SDNN、睡眠时长和睡眠心率。自动上传的 API key 由 Android Keystore 加密保存在本机，待发送记录将提交给该密钥所属账户。", 13, Ui.MUTED, false));
+        panel.addView(ui.text("日步数、HRV SDNN、睡眠时长和睡眠心率。自动上传的 API key 由 Android Keystore 加密保存在本机，待发送记录将提交给该密钥所属账户。", 13, Ui.TEXT2, false));
 
         boolean hasKey = settings.hasKey(ring);
         EditText apiKey = new EditText(activity);
@@ -39,6 +43,8 @@ final class AutoSyncDialog {
         apiKey.setSaveEnabled(false);
         apiKey.setImportantForAutofill(android.view.View.IMPORTANT_FOR_AUTOFILL_NO);
         apiKey.setHint(hasKey ? "输入新 API key 以更换" : "Intervals.icu API key");
+        apiKey.setTextColor(Ui.TEXT);
+        apiKey.setHintTextColor(Ui.TEXT2);
         panel.addView(apiKey);
         CheckBox forget = check(activity, panel, "忘记本机保存的 API key", false);
         forget.setEnabled(hasKey);
@@ -59,9 +65,30 @@ final class AutoSyncDialog {
         });
         updateControls.run();
 
+        ui.gap(panel, 14);
+        panel.addView(ui.text("手动测量", 15, Ui.TEXT, true));
+        ui.gap(panel, 6);
+        android.widget.Button measure = ui.button("一键测量", false, () -> {
+            RingSession session = RingSession.get(activity);
+            if (session.state() != io.github.xleaptic.ble.RingClient.State.READY) {
+                Toast.makeText(activity, "请先在「我的」连接戒指", Toast.LENGTH_LONG).show();
+                return;
+            }
+            ManualMeasurePanel.show(activity, ManualMeasure.Session.oneClick(), new ManualMeasureController(session, activity));
+        });
+        panel.addView(measure);
+        ui.gap(panel, 6);
+        panel.addView(ui.button("手动测量日志", false, () -> ManualMeasureLog.showDialog(activity)));
+        ui.gap(panel, 4);
+        panel.addView(ui.text("查看已保存的原始帧，可复制全部。日志不会被这里改写或删除。", 12, Ui.TEXT2, false));
+        if (extras != null) {
+            ui.gap(panel, 12);
+            panel.addView(extras);
+        }
+
         android.widget.ScrollView scroll = new android.widget.ScrollView(activity);
         scroll.addView(panel);
-        AlertDialog dialog = new AlertDialog.Builder(activity).setTitle("后台同步设置").setView(scroll)
+        AlertDialog dialog = Ui.dialog(activity).setTitle("后台自动同步").setView(scroll)
                 .setNegativeButton("取消", null).setPositiveButton("保存", null).create();
         dialog.show();
         dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
@@ -113,6 +140,8 @@ final class AutoSyncDialog {
     private static CheckBox check(Activity activity, LinearLayout panel, String label, boolean checked) {
         CheckBox box = new CheckBox(activity);
         box.setText(label);
+        box.setTextColor(Ui.TEXT);
+        box.setButtonTintList(android.content.res.ColorStateList.valueOf(Ui.PRIMARY));
         box.setChecked(checked);
         panel.addView(box);
         return box;

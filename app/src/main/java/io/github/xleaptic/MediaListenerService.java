@@ -1,10 +1,15 @@
 package io.github.xleaptic;
 
 import android.service.notification.NotificationListenerService;
+import android.service.notification.StatusBarNotification;
 
 /**
- * 空壳通知监听服务：不读取通知内容，只用于让 MediaSessionManager.getActiveSessions()
- * 能读取当前媒体会话的播放状态和包名。需要用户在系统「通知使用权」中授权。
+ * 通知监听服务：保留媒体会话读取能力；T36 起把系统通知交给消息提醒协调器推送到戒指。
+ * 需要用户在系统「通知使用权」中授权。
  */
 public final class MediaListenerService extends NotificationListenerService {
+    @Override
+    public void onNotificationPosted(StatusBarNotification sbn) {
+        MessageReminderCoordinator.get(this).onNotificationPosted(sbn);
+    }
 }
