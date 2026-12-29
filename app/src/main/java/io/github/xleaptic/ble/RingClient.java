@@ -6,8 +6,10 @@ import android.os.Looper;
 import android.os.PowerManager;
 import android.os.SystemClock;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZonedDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -24,13 +26,17 @@ import io.github.xleaptic.protocol.DeviceCommands;
 import io.github.xleaptic.protocol.DeviceCommands.Alarm;
 import io.github.xleaptic.protocol.AlarmTable;
 import io.github.xleaptic.protocol.HistoryReply;
+import io.github.xleaptic.protocol.PressureBigDataReply;
 import io.github.xleaptic.protocol.Monitoring;
 import io.github.xleaptic.protocol.Monitoring.Metric;
 import io.github.xleaptic.protocol.Gesture;
+import io.github.xleaptic.protocol.ManualMeasureProtocol;
 import io.github.xleaptic.protocol.RingTouch;
 import io.github.xleaptic.protocol.RingProtocol;
 import io.github.xleaptic.protocol.Sample;
 import io.github.xleaptic.protocol.SerialHistory;
+import io.github.xleaptic.protocol.SerialReply;
+import io.github.xleaptic.protocol.SyncReport;
 
 /** BLE session. Public calls and listener callbacks run on the main thread. */
 public final class RingClient {
@@ -83,12 +89,59 @@ public final class RingClient {
         void onState(State state, String detail);
         void onDevice(Discovery device);
         void onBattery(int percent);
+        /** Charging from opcode-3 BatteryRsp frame[2]==1; default keeps percent-only callers working. */
+        default void onBattery(int percent, boolean charging) { onBattery(percent); }
+        /** DIS 0x180A strings (2A26/2A27/2A28). Null entries mean that characteristic was absent. */
+        default void onDisInfo(String firmware, String hardware, String software) {}
+        /** DeviceSupport(60) capability bitmap (10 bytes). */
+        default void onDeviceSupport(byte[] bitmap) {}
         default void onGesture(Gesture gesture) {}
         void onSyncResult(List<Sample> samples, boolean complete, String detail);
     }
 
+    /** T17：手动测量（0x69/0x6A）回调；回调在主线程 batch 收尾后触发。 */
+    public interface ManualMeasureCallback {
+        /** 每次收到校验通过的 0x69 帧都会回调（含被忽略的 0 值进度帧），用于原始帧日志。 */
+        default void onFrame(byte[] frame) {}
+        void onResult(byte[] frame);
+        void onFailure(byte[] frame, String error);
+    }
+
+    private static final class ManualHolder {
+        final int type;
+        final ManualMeasureCallback callback;
+        byte[] resultFrame;
+        byte[] candidate;
+        byte[] failureFrame;
+        String failure;
+        boolean cancelled;
+
+        ManualHolder(int type, ManualMeasureCallback callback) {
+            this.type = type;
+            this.callback = callback;
+        }
+    }
+
     private interface Response {
         boolean accept(byte[] data);
+
+        /**
+         * When > 0, the request finishes successfully once no new frame arrived for this many ms
+         * after {@link #settleReady()} became true (used for multi-frame serial replies whose frame
+         * count the firmware does not announce).
+         */
+        default long settleMs() { return 0; }
+
+        default boolean settleReady() { return false; }
+
+        /** Failure does not fail the batch (e.g. pressure setting pre-read falls back to 0x37). */
+        default boolean tolerateFailure() { return false; }
+
+        /** Called once when the request terminates with an error (timeout, ring error, bad data). */
+        default void onFailure(String error) {}
+
+        /** Called when a quiet window closes the request successfully before accept() returned true. */
+        default void onSettled() {}
     }
 
     private static final class Request {
@@ -97,13 +150,28 @@ public final class RingClient {
         final byte[] packet;
         final int timeoutMs;
         final Response response;
+        final SyncReport.Row row;
+        final int manualType;
+        final boolean manualStop;
 
         Request(String label, boolean serial, byte[] packet, int timeoutMs, Response response) {
+            this(label, serial, packet, timeoutMs, response, null, 0, false);
+        }
+
+        Request(String label, boolean serial, byte[] packet, int timeoutMs, Response response, SyncReport.Row row) {
+            this(label, serial, packet, timeoutMs, response, row, 0, false);
+        }
+
+        Request(String label, boolean serial, byte[] packet, int timeoutMs, Response response, SyncReport.Row row,
+                int manualType, boolean manualStop) {
             this.label = label;
             this.serial = serial;
             this.packet = packet;
             this.timeoutMs = timeoutMs;
             this.response = response;
+            this.row = row;
+            this.manualType = manualType;
+            this.manualStop = manualStop;
         }
     }
 
@@ -119,6 +187,11 @@ public final class RingClient {
     private State state = State.IDLE;
     private Request active;
     private boolean writeDone, responseDone, todayHasSteps;
+    private boolean settling;
+    private SyncReport report, lastReport;
+    private boolean syncing;
+    private int syncDone, syncTotal;
+    private long batchSeq, lastBatchId;
     private ArrayList<Sample> collected;
     private String success;
     private Runnable afterBatch;
@@ -126,7 +199,12 @@ public final class RingClient {
     private Runnable onBatchAborted;
     private long connectionId;
     private boolean alarmSlotsRejected;
+    private ManualHolder manual;
+    private long lastManualStopAt = -1;
+    private int lastManualStopType = -1;
     private final RingTouch touch = new RingTouch();
+    /** TYPE_BATTERY=12 notify arrived while busy — refresh opcode 3 when idle. */
+    private boolean pendingBatteryRefresh;
     private final Runnable finishTaps = this::flushTaps;
 
     private void flushTaps() {
@@ -218,7 +296,41 @@ public final class RingClient {
     void ready() {
         alarmSlotsRejected = false;
         connectionId++;
+        pendingBatteryRefresh = false;
         status(State.READY, link.hasSerial() ? "戒指已连接" : "戒指已连接，睡眠、血氧和体温通道不可用");
+    }
+
+    /** Called from GattLink after DIS characteristic reads (or timeout/skip). */
+    void onDisInfo(String firmware, String hardware, String software) {
+        listener.onDisInfo(firmware, hardware, software);
+    }
+
+    /**
+     * DeviceSupport(60) when idle READY. Timeout tolerated; must not run inside {@link #ready()}
+     * or it would flip SYNCING before SyncEngine.onReady can start a batch.
+     */
+    public boolean probeDeviceSupport() {
+        if (state != State.READY || active != null || !queue.isEmpty() || manual != null || syncing) {
+            return false;
+        }
+        enqueueDeviceSupportProbe();
+        next();
+        return true;
+    }
+
+    private void enqueueDeviceSupportProbe() {
+        Response response = new Response() {
+            @Override public boolean accept(byte[] frame) {
+                try {
+                    byte[] bitmap = io.github.xleaptic.protocol.DeviceSupport.parseBitmap(frame);
+                    listener.onDeviceSupport(bitmap);
+                } catch (IllegalArgumentException ignored) {}
+                return true;
+            }
+            @Override public boolean tolerateFailure() { return true; }
+        };
+        queue.add(new Request("读取设备能力", false,
+                io.github.xleaptic.protocol.DeviceSupport.request(), 4000, response, null));
     }
 
     private void abort(String detail) {
@@ -233,6 +345,10 @@ public final class RingClient {
         }
         ArrayList<Sample> partial = collected;
         Runnable aborted = onBatchAborted;
+        ManualHolder abortedManual = manual;
+        if (abortedManual != null && !abortedManual.cancelled) {
+            abortedManual.failure = abortedManual.failure == null ? detail : abortedManual.failure;
+        }
         clearPendingGestures();
         reset();
         status(State.IDLE, detail);
@@ -249,13 +365,17 @@ public final class RingClient {
     private void reset() {
         main.removeCallbacks(timeout);
         active = null;
+        settling = false;
         queue.clear();
         collected = null;
         failures.clear();
         todayHasSteps = false;
+        syncing = false;
+        report = null;
         afterBatch = null;
         keepSyncing = null;
         onBatchAborted = null;
+        manual = null;
     }
 
     public void sync(int days) {
@@ -263,81 +383,288 @@ public final class RingClient {
     }
 
     public void sync(int days, BooleanSupplier keepSyncing) {
-        if (state != State.READY) return;
         if (days < 1 || days > 7) throw new IllegalArgumentException("days must be 1..7");
+        boolean[] plan = new boolean[days];
+        Arrays.fill(plan, true);
+        sync(plan, days, keepSyncing);
+    }
+
+    /**
+     * Syncs the planned day offsets (index 0 = today, must be true) and reads the last serialDays
+     * days from the serial history channel. Queue order and decoding match the original sync.
+     */
+    public void sync(boolean[] plan, int serialDays, BooleanSupplier keepSyncing) {
+        if (state != State.READY) return;
+        if (plan == null || plan.length == 0 || plan.length > 7 || !plan[0])
+            throw new IllegalArgumentException("plan must include today");
+        if (serialDays < 1 || serialDays > 7) throw new IllegalArgumentException("serialDays must be 1..7");
         this.keepSyncing = keepSyncing;
         ZonedDateTime now = ZonedDateTime.now();
         LocalDate today = now.toLocalDate();
         collected = new ArrayList<>();
         success = "同步完成";
-        enqueue("校准时间", RingProtocol.clock(now), 3000, frame -> true);
+        report = new SyncReport(System.currentTimeMillis());
+        lastReport = null;
+        syncing = true;
+        batchSeq++;
+        lastBatchId = batchSeq;
+        syncDone = 0;
+        syncTotal = 0;
+        enqueueDeviceSupportProbe();
+        enqueue("校准时间", RingProtocol.clock(now), 3000, frame -> true, true);
         if (link.hasSerial()) {
-            serial("读取睡眠及小睡", 39, days, now);
-            serial("读取血氧", 42, days, now);
-            serial("读取体温", 37, days, now);
+            for (int offset = 0; offset < serialDays && offset < plan.length; offset++) {
+                if (!plan[offset]) continue;
+                String suffix = offset == 0 ? "今天" : offset + " 天前";
+                sleep("读取睡眠及小睡 · " + suffix, offset, now, plan);
+                serial("读取血氧 · " + suffix, 42, offset, now, plan);
+                serial("读取体温 · " + suffix, 37, offset, now, plan);
+            }
         } else {
             failures.add("睡眠、血氧、体温（设备历史通道不可用）");
         }
-        for (int offset = 0; offset < days; offset++) {
+        for (int offset = 0; offset < plan.length; offset++) {
+            if (!plan[offset]) continue;
             history("心率", 21, offset, now);
             history("心率变异性", 57, offset, now);
             history("步数", 67, offset, now);
-            history("压力", 55, offset, now);
         }
+        // Read pressure setting once before pressure sync: frame[3] > 0 selects BigData 123,
+        // otherwise (or on read failure) fall back to the 0x37 command path. Never write 54 here.
+        final boolean[] pressureDispatched = {false};
+        SyncReport.Row pressureSettingRow = report == null ? null : report.add("读取压力设置", "command");
+        Response pressureSetting = new Response() {
+            @Override public boolean accept(byte[] frame) {
+                int b3 = frame.length > 3 ? frame[3] & 255 : 0;
+                if (pressureSettingRow != null) {
+                    pressureSettingRow.frames++;
+                    pressureSettingRow.note("frame[3]=" + b3 + " → "
+                            + (b3 > 0 ? "BigData action 123" : "0x37 (55) 路径"));
+                }
+                dispatchPressure(b3, pressureDispatched, plan, now);
+                return true;
+            }
+
+            @Override public boolean tolerateFailure() { return true; }
+
+            @Override public void onFailure(String error) {
+                if (pressureSettingRow != null) {
+                    pressureSettingRow.note("读取失败（" + error + "）→ 回退 0x37 (55) 路径");
+                }
+                dispatchPressure(0, pressureDispatched, plan, now);
+            }
+        };
+        queue.add(new Request("读取压力设置", false, RingProtocol.command(54, 1), 3000,
+                pressureSetting, pressureSettingRow));
         enqueue("读取今日总步数", RingProtocol.command(72), 5000, frame -> {
             int count = RingProtocol.todaySteps(frame);
             collected.add(new Sample(Sample.STEPS_TOTAL,
                     today.atStartOfDay(now.getZone()).toInstant().toEpochMilli(),
                     now.toInstant().toEpochMilli(), count));
             return true;
-        });
+        }, true);
         enqueue("读取电量", RingProtocol.command(3), 5000, frame -> {
-            listener.onBattery(RingProtocol.battery(frame));
+            RingProtocol.Battery bat = RingProtocol.batteryInfo(frame);
+            listener.onBattery(bat.percent, bat.charging);
             return true;
-        });
+        }, true);
+        int pressureDays = 0;
+        for (boolean day : plan) if (day) pressureDays++;
+        syncTotal = queue.size() + pressureDays;
         next();
     }
 
-    private void history(String metric, int opcode, int offset, ZonedDateTime now) {
-        HistoryReply decoder = new HistoryReply(opcode, offset, now);
-        String day = offset == 0 ? "今天" : offset + " 天前";
-        enqueue(day + " · " + metric, RingProtocol.historyRequest(opcode, now.toLocalDate(), offset),
-                30000, frame -> {
-                    if (!decoder.accept(frame)) return false;
-                    collected.addAll(decoder.samples);
-                    if (opcode == 67 && offset == 0) {
-                        for (Sample sample : decoder.samples) {
-                            if (sample.value > 0) todayHasSteps = true;
-                        }
-                    }
-                    return true;
-                });
+    private void dispatchPressure(int pressureB3, boolean[] dispatched, boolean[] plan, ZonedDateTime now) {
+        if (dispatched[0]) return;
+        dispatched[0] = true;
+        for (int offset = 0; offset < plan.length; offset++) {
+            if (!plan[offset]) continue;
+            String suffix = offset == 0 ? "今天" : offset + " 天前";
+            if (pressureB3 > 0) pressureBigData("读取压力(BigData 123) · " + suffix, offset, now);
+            else history("压力", 55, offset, now);
+        }
     }
 
-    private void serial(String label, int action, int days, ZonedDateTime now) {
-        SerialHistory decoder = new SerialHistory();
-        LocalDate first = now.toLocalDate().minusDays(days - 1L);
-        long from = first.atStartOfDay(now.getZone()).toInstant().toEpochMilli();
-        long until = now.toLocalDate().plusDays(1).atStartOfDay(now.getZone()).toInstant().toEpochMilli();
-        queue.add(new Request(label, true, RingProtocol.serialRequest(action, days), 20000, new Response() {
-            boolean mainSeen, napSeen;
-
+    private void pressureBigData(String label, int offset, ZonedDateTime now) {
+        SyncReport.Row row = report == null ? null : report.add(label, "serial");
+        long daySeconds = now.toLocalDate().minusDays(offset).toEpochDay() * 86_400L;
+        byte[] packet = RingProtocol.pressureBigDataRequest(daySeconds);
+        SerialHistory stream = new SerialHistory();
+        Response response = new Response() {
             @Override public boolean accept(byte[] chunk) {
-                for (byte[] frame : decoder.feed(chunk)) {
-                    int code = frame[1] & 255;
-                    if (code != action && !(action == 39 && code == 62)) continue;
-                    for (Sample s : SerialHistory.decode(frame, now)) {
-                        boolean withinRange = s.wakeDate == null
-                                ? s.startMillis >= from && s.startMillis < until
-                                : !s.wakeDate.isBefore(first) && !s.wakeDate.isAfter(now.toLocalDate());
-                        if (withinRange) collected.add(s);
+                for (byte[] frame : stream.feed(chunk)) {
+                    if ((frame[1] & 255) != 123) continue;
+                    if (row != null) row.frames++;
+                    try {
+                        PressureBigDataReply.Data data = PressureBigDataReply.parse(frame);
+                        List<Sample> decoded = PressureBigDataReply.decode(data, offset, now);
+                        collected.addAll(decoded);
+                        if (row != null) {
+                            row.decoded = decoded.size();
+                            row.kept = decoded.size();
+                            row.note("ts=" + data.timestamp + " · 间隔 " + (data.interval <= 0 ? 30 : data.interval)
+                                    + " 分 · 值字节 " + data.values.length);
+                        }
+                        return true;
+                    } catch (IllegalArgumentException ex) {
+                        if (row != null) row.note("解析失败：" + ex.getMessage());
+                        return false;
                     }
-                    mainSeen |= code == action;
-                    napSeen |= code == 62;
                 }
-                return mainSeen && (action != 39 || napSeen);
+                return false;
             }
-        }));
+        };
+        queue.add(new Request(label, true, packet, 12000, response, row));
+    }
+
+    /** Diagnostics of the most recently finished batch (null when the last run was aborted). */
+    public SyncReport lastReport() { return lastReport; }
+
+    /** Aborts the active sync batch, keeping already collected samples and leaving the link connected. */
+    public void abortSync() {
+        if (state != State.SYNCING || !syncing) return;
+        ArrayList<Sample> partial = collected;
+        reset();
+        status(State.READY, "同步已中止");
+        if (partial != null) listener.onSyncResult(partial, false, "同步已中止");
+    }
+
+    private static final long HISTORY_SETTLE_MS = 900L;
+    private static final int HISTORY_TIMEOUT_MS = 12000;
+    private static final long SERIAL_SETTLE_MS = 900L;
+    private static final int SERIAL_TIMEOUT_MS = 10000;
+    private static final int SLEEP_TIMEOUT_MS = 12000;
+
+    private void history(String metric, int opcode, int offset, ZonedDateTime now) {
+        HistoryReply decoder = new HistoryReply(opcode, offset, now);
+        String label = (offset == 0 ? "今天" : offset + " 天前") + " · " + metric;
+        SyncReport.Row row = report == null ? null : report.add(label, "history");
+        // One request = one command write with the day offset payload; collect all pages the ring
+        // streams for that day, then advance to the next queued request.
+        byte[] packet = RingProtocol.historyRequest(opcode, now.toLocalDate(), offset);
+        final boolean[] finalized = {false};
+        Response response = new Response() {
+            @Override public boolean accept(byte[] frame) {
+                if (row != null) row.frames++;
+                boolean done;
+                try {
+                    done = decoder.accept(frame);
+                } catch (IllegalArgumentException ex) {
+                    // One malformed/unexpected packet must not discard the packets we can still read.
+                    if (row != null) row.note("跳过异常帧：" + ex.getMessage());
+                    return false;
+                }
+                if (!done) return false;
+                finalizeHistory(decoder, opcode, offset, row, finalized, false);
+                return true;
+            }
+
+            @Override public long settleMs() { return HISTORY_SETTLE_MS; }
+
+            @Override public boolean settleReady() { return decoder.packets() > 0; }
+
+            @Override public void onSettled() {
+                finalizeHistory(decoder, opcode, offset, row, finalized, true);
+            }
+        };
+        enqueue(label, packet, HISTORY_TIMEOUT_MS, response, row);
+    }
+
+    private void finalizeHistory(HistoryReply decoder, int opcode, int offset, SyncReport.Row row,
+                                 boolean[] finalized, boolean quiet) {
+        if (finalized[0]) return;
+        finalized[0] = true;
+        if (quiet) decoder.finishQuietly();
+        collected.addAll(decoder.samples);
+        if (row != null) {
+            row.decoded = decoder.samples.size();
+            row.kept = decoder.samples.size();
+            StringBuilder note = new StringBuilder();
+            if (quiet) note.append("安静窗口收尾（未收满）· ");
+            note.append("间隔 ").append(decoder.intervalMinutes()).append(" 分 · 已收 ")
+                    .append(decoder.packets()).append(" 包");
+            if (decoder.total() > 0) note.append("/ 报告 ").append(decoder.total()).append(" 包");
+            if (decoder.gaps() > 0) note.append(" · 缺 ").append(decoder.gaps()).append(" 包已补零");
+            if (decoder.skippedPackets() > 0) note.append(" · 忽略 ").append(decoder.skippedPackets()).append(" 包");
+            row.note(note.toString());
+        }
+        if (opcode == 67 && offset == 0) {
+            for (Sample sample : decoder.samples) {
+                if (sample.value > 0) todayHasSteps = true;
+            }
+        }
+    }
+
+    private SerialReply serialReply(int action, ZonedDateTime now, boolean[] plan, SyncReport.Row row) {
+        LocalDate today = now.toLocalDate();
+        return new SerialReply(action, now, s -> {
+            LocalDate day = s.wakeDate != null ? s.wakeDate
+                    : Instant.ofEpochMilli(s.startMillis).atZone(now.getZone()).toLocalDate();
+            return planned(plan, day, today);
+        }, s -> collected.add(s), row);
+    }
+
+    /** Per-day serial request (temperature 37 / SpO2 42): 1-byte daysBack payload. */
+    private void serial(String label, int action, int daysBack, ZonedDateTime now, boolean[] plan) {
+        SyncReport.Row row = report == null ? null : report.add(label, "serial");
+        SerialReply reply = serialReply(action, now, plan, row);
+        Request request = new Request(label, true, RingProtocol.serialRequest(action, daysBack), SERIAL_TIMEOUT_MS,
+                new Response() {
+                    @Override public boolean accept(byte[] chunk) { return reply.feed(chunk); }
+
+                    // 37/42 never complete on the first frame; the quiet window collects all day frames.
+                    @Override public long settleMs() { return SERIAL_SETTLE_MS; }
+
+                    @Override public boolean settleReady() { return reply.settleReady(); }
+                }, row);
+        queue.add(request);
+    }
+
+    /**
+     * Per-day sleep request: main protocol {daysBack, 1}; if it times out with no frame, enqueue
+     * one fallback request {daysBack} at the head of the queue before moving to later days.
+     */
+    private void sleep(String label, int daysBack, ZonedDateTime now, boolean[] plan) {
+        SyncReport.Row row = report == null ? null : report.add(label, "serial");
+        SerialReply reply = serialReply(39, now, plan, row);
+        Response primary = new Response() {
+            boolean fallbackQueued;
+            @Override public boolean accept(byte[] chunk) { return reply.feed(chunk); }
+
+            @Override public long settleMs() { return SERIAL_SETTLE_MS; }
+
+            @Override public boolean settleReady() { return reply.settleReady(); }
+
+            @Override public boolean tolerateFailure() { return true; }
+
+            @Override public void onFailure(String error) {
+                if (fallbackQueued) return;
+                fallbackQueued = true;
+                if (row != null) row.note("主协议无应答（" + error + "）→ 回退 1 字节协议");
+                enqueueSleepFallback(label + " · 回退", daysBack, now, plan);
+            }
+        };
+        queue.add(new Request(label, true, RingProtocol.sleepRequest(daysBack), SLEEP_TIMEOUT_MS, primary, row));
+    }
+
+    private void enqueueSleepFallback(String label, int daysBack, ZonedDateTime now, boolean[] plan) {
+        SyncReport.Row row = report == null ? null : report.add(label, "serial");
+        SerialReply reply = serialReply(39, now, plan, row);
+        Response response = new Response() {
+            @Override public boolean accept(byte[] chunk) { return reply.feed(chunk); }
+
+            @Override public long settleMs() { return SERIAL_SETTLE_MS; }
+
+            @Override public boolean settleReady() { return reply.settleReady(); }
+        };
+        queue.addFirst(new Request(label, true, RingProtocol.sleepFallbackRequest(daysBack),
+                SLEEP_TIMEOUT_MS, response, row));
+    }
+
+    private static boolean planned(boolean[] plan, LocalDate day, LocalDate today) {
+        if (day == null) return false;
+        long offset = ChronoUnit.DAYS.between(day, today);
+        return offset >= 0 && offset < plan.length && plan[(int) offset];
     }
 
     public void findRing() {
@@ -350,6 +677,208 @@ public final class RingClient {
     long readyConnection() {
         return state == State.READY ? connectionId : -1;
     }
+
+    /**
+     * 同步结束后若常驻通知仍没有电量，补读一次已有的电量命令 0x03。
+     * 只在 READY 且当前没有进行中的请求时发送，避免打断同步或手势命令队列。
+     */
+    public boolean readBattery() {
+        if (state != State.READY || active != null || !queue.isEmpty() || manual != null || syncing) return false;
+        pendingBatteryRefresh = false;
+        enqueue("读取电量", RingProtocol.command(3), 5000, frame -> {
+            RingProtocol.Battery bat = RingProtocol.batteryInfo(frame);
+            listener.onBattery(bat.percent, bat.charging);
+            return true;
+        });
+        next();
+        return true;
+    }
+    
+        /**
+     * T37: Incoming call — enqueue ANCS warmup (Call, zero-base) + all 114 frames, then kick
+     * the queue once. Do not call warmAncs+pushReminder separately: warmAncs→next() sets
+     * State.SYNCING and the old pushReminder(READY-only) dropped every call push.
+     */
+    public boolean pushIncomingCall(String displayText) {
+        if (state != State.READY && state != State.SYNCING) return false;
+        if (displayText == null || displayText.isEmpty()) return false;
+        boolean idle = active == null;
+        enqueue("ANCS预热 call",
+                io.github.xleaptic.protocol.ReminderProtocol.setAncs(
+                        io.github.xleaptic.protocol.MessagingAppKind.CALL, true), 3000, null);
+        java.util.List<byte[]> frames = io.github.xleaptic.protocol.ReminderProtocol.pushMsgFrames(
+                io.github.xleaptic.protocol.ReminderProtocol.TYPE_PHONE_RING, displayText);
+        if (frames.isEmpty()) return false;
+        for (byte[] packet : frames) enqueue("来电推送", packet, 3000, null);
+        if (idle) next();
+        return true;
+    }
+
+    /**
+     * T37: Message push — ANCS for kind + 114 frames in one kick (same READY→SYNCING trap as call).
+     */
+    public boolean pushAppMessage(io.github.xleaptic.protocol.MessagingAppKind kind, String text) {
+        if (state != State.READY && state != State.SYNCING) return false;
+        if (kind == null || text == null || text.isEmpty()) return false;
+        boolean idle = active == null;
+        enqueue("ANCS预热 " + kind.hostKey,
+                io.github.xleaptic.protocol.ReminderProtocol.setAncs(kind, true), 3000, null);
+        java.util.List<byte[]> frames = io.github.xleaptic.protocol.ReminderProtocol.pushMsgFrames(
+                kind.pushMsgType & 0xff, text);
+        if (frames.isEmpty()) return false;
+        for (byte[] packet : frames) enqueue("消息推送", packet, 3000, null);
+        if (idle) next();
+        return true;
+    }
+
+    /**
+     * T36/T37: ANCS warmup alone. Prefer {@link #pushIncomingCall} / {@link #pushAppMessage}.
+     * Only kicks the queue when idle so a follow-up enqueue can join the same batch.
+     */
+    public boolean warmAncs(io.github.xleaptic.protocol.MessagingAppKind kind) {
+        if ((state != State.READY && state != State.SYNCING) || kind == null) return false;
+        boolean idle = active == null;
+        enqueue("ANCS预热 " + kind.hostKey,
+                io.github.xleaptic.protocol.ReminderProtocol.setAncs(kind, true), 3000, null);
+        if (idle) next();
+        return true;
+    }
+
+    /**
+     * T36/T37: PushMsg 114 chunks. Allows SYNCING so packets can follow an ANCS enqueue.
+     * Prefer {@link #pushAppMessage} when ANCS is also needed.
+     */
+    public boolean pushReminder(int type, String text) {
+        if (state != State.READY && state != State.SYNCING) return false;
+        java.util.List<byte[]> frames = io.github.xleaptic.protocol.ReminderProtocol.pushMsgFrames(type, text);
+        if (frames.isEmpty()) return false;
+        boolean idle = active == null;
+        for (byte[] packet : frames) enqueue("消息推送", packet, 3000, null);
+        if (idle) next();
+        return true;
+    }
+
+    /**
+     * Hangup stop vibration — opcode 81 payload 09 00 01 01 01 00.
+     */
+    public boolean stopCallVibration() {
+        if (state != State.READY && state != State.SYNCING) return false;
+        boolean idle = active == null;
+        enqueue("停止来电振动",
+                io.github.xleaptic.protocol.ReminderProtocol.stopCallVibration(), 3000, null);
+        if (idle) next();
+        return true;
+    }
+
+    public boolean isReady() { return state == State.READY; }
+
+    /**
+     * T17：开始一次手动测量（0x69 [type,0,0]），复用 RingClient 单队列与单连接。
+     * 测量结果/失败/超时/取消后都会先发送 0x6A 停止包（同 type 防抖），再回调结果。
+     */
+    public boolean startManualMeasure(int type, long timeoutMs, ManualMeasureCallback callback) {
+        if (state != State.READY || !ManualMeasureProtocol.validType(type) || callback == null) return false;
+        if (active != null || !queue.isEmpty() || manual != null) return false;
+        failures.clear();
+        report = null;
+        collected = null;
+        afterBatch = null;
+        onBatchAborted = null;
+        keepSyncing = null;
+        success = "测量完成";
+        syncing = true;
+        batchSeq++;
+        lastBatchId = batchSeq;
+        syncDone = 0;
+        syncTotal = 1;
+        lastManualStopAt = -1;
+        lastManualStopType = -1;
+        ManualHolder holder = new ManualHolder(type, callback);
+        manual = holder;
+        Response response = new Response() {
+            @Override public boolean accept(byte[] frame) {
+                if (frame == null || frame.length < 3) return false;
+                callback.onFrame(frame.clone());
+                if ((frame[1] & 255) != type) return false;
+                ManualMeasureProtocol.Reply reply = ManualMeasureProtocol.parse(type, frame);
+                if (!reply.ok()) {
+                    // 错误帧 / status != 0：明确失败，立即终态。
+                    holder.resultFrame = frame.clone();
+                    queueManualStop(type);
+                    return true;
+                }
+                // T21：含可判读数据的帧（至少一项有效正值，或带异常体温字段）作为结果候选，
+                // 不立即停止/下结论：由静默窗口 SETTLE_MS 收尾（后续帧滑动窗口，以最后一帧为准），
+                // 逐项独立判定；全 0 确认/进度帧不是候选，继续等待真实结果或超时。
+                if (reply.hasAnyData()) holder.candidate = frame.clone();
+                return false;
+            }
+
+            @Override public long settleMs() { return ManualMeasureProtocol.SETTLE_MS; }
+
+            @Override public boolean settleReady() { return holder.candidate != null; }
+
+            @Override public void onSettled() {
+                if (holder.candidate == null) return;
+                holder.resultFrame = holder.candidate;
+                queueManualStop(type);
+            }
+
+            @Override public void onFailure(String error) {
+                holder.failure = error == null ? "响应失败" : error;
+                queueManualStop(type);
+            }
+        };
+        int ms = (int) Math.max(1000L, timeoutMs);
+        Request request = new Request("立即测量", false, ManualMeasureProtocol.startCommand(type), ms,
+                response, null, type, false);
+        queue.add(request);
+        afterBatch = () -> {
+            if (manual == holder) manual = null;
+            if (holder.cancelled) callback.onFailure(null, "已取消");
+            else if (holder.resultFrame != null) callback.onResult(holder.resultFrame);
+            else callback.onFailure(holder.failureFrame,
+                    holder.failure == null ? "响应超时" : holder.failure);
+        };
+        onBatchAborted = () -> {
+            if (manual == holder) manual = null;
+            callback.onFailure(holder.failureFrame,
+                    holder.failure == null ? "连接已断开" : holder.failure);
+        };
+        next();
+        return true;
+    }
+
+    /** T17：取消正在进行的同一 type 手动测量；立即排队 0x6A，收尾后回调 onFailure("已取消")。 */
+    public boolean cancelManualMeasure(int type) {
+        if (manual == null || manual.type != type) return false;
+        manual.cancelled = true;
+        if (active != null && active.manualType == type && !active.manualStop) {
+            main.removeCallbacks(timeout);
+            settling = false;
+            queueManualStop(type);
+            responseDone = true;
+            if (writeDone) next();
+        }
+        return true;
+    }
+
+    /** 排队发送停止包；同 type 在防抖窗口内只发送一次。 */
+    private void queueManualStop(int type) {
+        long now = SystemClock.uptimeMillis();
+        if (!ManualMeasureProtocol.shouldSendStop(lastManualStopType, lastManualStopAt, type, now)) return;
+        lastManualStopAt = now;
+        lastManualStopType = type;
+        queue.addFirst(new Request("停止测量", false, ManualMeasureProtocol.stopCommand(type), 2000,
+                null, null, type, true));
+    }
+
+    public int syncDone() { return syncDone; }
+
+    public int syncTotal() { return syncTotal; }
+
+    /** Identifier of the most recently started sync batch, used to drop stale partial results. */
+    public long lastBatchId() { return lastBatchId; }
 
     boolean alarmSlotsRejected() { return alarmSlotsRejected; }
 
@@ -502,7 +1031,17 @@ public final class RingClient {
     }
 
     private void enqueue(String label, byte[] packet, int timeoutMs, Response response) {
-        queue.add(new Request(label, false, packet, timeoutMs, response));
+        enqueue(label, packet, timeoutMs, response, report == null ? null : report.add(label, "command"));
+    }
+
+    private void enqueue(String label, byte[] packet, int timeoutMs, Response response, boolean ackOptional) {
+        SyncReport.Row row = report == null ? null : report.add(label, "command");
+        if (row != null) row.ackOptional = ackOptional;
+        enqueue(label, packet, timeoutMs, response, row);
+    }
+
+    private void enqueue(String label, byte[] packet, int timeoutMs, Response response, SyncReport.Row row) {
+        queue.add(new Request(label, false, packet, timeoutMs, response, row));
     }
 
     private void next() {
@@ -511,6 +1050,7 @@ public final class RingClient {
             finishBatch("后台采集已停止", false);
             return;
         }
+        if (active != null && syncing) syncDone++;
         active = queue.poll();
         if (active != null && !active.serial && active.packet[0] == 72 && todayHasSteps)
             active = queue.poll();
@@ -521,6 +1061,7 @@ public final class RingClient {
         }
         status(State.SYNCING, active.label);
         writeDone = false;
+        settling = false;
         responseDone = active.response == null;
         try {
             if (!link.write(active.serial, active.packet)) {
@@ -536,10 +1077,17 @@ public final class RingClient {
     private void finishBatch(String detail, boolean complete) {
         ArrayList<Sample> result = collected;
         Runnable finished = afterBatch;
+        SyncReport finishedReport = report;
         reset();
+        if (finishedReport != null) {
+            finishedReport.finish(complete, detail);
+            lastReport = finishedReport;
+            android.util.Log.i("Xleaptic", finishedReport.format());
+        }
         status(State.READY, detail);
         if (result != null) listener.onSyncResult(result, complete, detail);
         if (finished != null) finished.run();
+        if (pendingBatteryRefresh && state == State.READY) readBattery();
     }
 
     void written() {
@@ -560,11 +1108,20 @@ public final class RingClient {
                 else releaseTapWakeLock();
                 return;
             }
+            // DeviceNotify 0x73 + TYPE_BATTERY=12【确认】; payload values未抓包确认 → 仅触发 opcode-3 重读.
+            if (data.length == 16 && (data[0] & 255) == 0x73 && (data[1] & 255) == 12
+                    && RingProtocol.matches(data, 0x73)) {
+                android.util.Log.i("Xleaptic", "ring battery notify type=12");
+                if (state == State.READY && active == null && queue.isEmpty() && !syncing) readBattery();
+                else pendingBatteryRefresh = true;
+                return;
+            }
         }
         if (active == null || active.serial != serial || responseDone) return;
         if (!serial) {
             if (!RingProtocol.matches(data, active.packet[0] & 255)) return;
-            int error = RingProtocol.errorCode(data);
+            int opcode = active.packet[0] & 255;
+            int error = opcode == ManualMeasureProtocol.OPCODE_START ? -1 : RingProtocol.errorCode(data);
             if (error >= 0) {
                 if ((active.packet[0] & 255) == 36 && active.packet[1] == 0 && error == 0xee) {
                     alarmSlotsRejected = true;
@@ -578,14 +1135,30 @@ public final class RingClient {
             }
         }
         try {
-            if (active.response.accept(data)) finishReply(null);
+            if (active.response.accept(data)) {
+                settling = false;
+                finishReply(null);
+            } else if (!responseDone && active.response.settleMs() > 0 && active.response.settleReady()) {
+                // Quiet window: every extra frame slides it, so multi-frame replies finish as soon
+                // as the ring has nothing more to send (instead of waiting for the 20 s timeout).
+                settling = true;
+                main.removeCallbacks(timeout);
+                main.postDelayed(timeout, active.response.settleMs());
+            }
         } catch (IllegalArgumentException ex) {
             finishReply("数据格式错误：" + ex.getMessage());
         }
     }
 
     private void finishReply(String error) {
-        if (error != null) {
+        if (active == null) return;
+        Response response = active.response;
+        boolean tolerated = error != null && response != null && response.tolerateFailure();
+        if (error != null && response != null) response.onFailure(error);
+        if (active.row != null) {
+            if (error != null && !tolerated) active.row.fail(error); else active.row.ok();
+        }
+        if (error != null && !tolerated) {
             failures.add(active.label + "（" + error + "）");
             // The number of implemented alarm slots depends on firmware.
             if (!active.serial && active.packet[0] == 36) queue.clear();
@@ -596,6 +1169,13 @@ public final class RingClient {
 
     private void onTimeout() {
         if (active == null) return;
+        // Quiet window elapsed after the last frame of a multi-frame reply: close it as success.
+        if (settling) {
+            settling = false;
+            if (active.response != null) active.response.onSettled();
+            finishReply(null);
+            return;
+        }
         // Never start another Android GATT operation before the previous write has returned.
         if (!writeDone) abort(active.label + "：蓝牙写入超时");
         // Some firmware applies the clock without sending an acknowledgement.

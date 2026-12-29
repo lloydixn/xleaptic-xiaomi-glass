@@ -15,10 +15,7 @@ import org.json.JSONObject;
 
 import java.io.IOException;
 import java.security.GeneralSecurityException;
-import java.time.Instant;
-import java.time.LocalDate;
 import java.time.ZoneId;
-import java.time.temporal.ChronoUnit;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
@@ -42,6 +39,7 @@ public final class SyncJob extends JobService {
         Run run;
         if (params.getJobId() == SyncJobs.CAPTURE) {
             if (!runtime.settings.collects(ring)) return false;
+            if (!SyncJobs.backgroundScheduleAllows(this, runtime.settings)) return false;
             SyncJobs.requestExports(this, runtime.settings, ring);
             if (Build.VERSION.SDK_INT >= 31
                     && checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
@@ -97,7 +95,7 @@ public final class SyncJob extends JobService {
         private final Runnable timeout = () -> end("后台采集超时");
         private final Runnable preempt = () -> end("已让出连接给前台");
         private RingClient client;
-        private boolean reading, completed, usingGestureConnection;
+        private boolean reading, completed, usingGestureConnection, usingEngine;
         private String stopping;
         private ZoneId zone = ZoneId.systemDefault();
 
@@ -113,17 +111,21 @@ public final class SyncJob extends JobService {
                 end(RingHandoff.PAUSED_MESSAGE);
                 return;
             }
+
             RingSession session = RingSession.get(SyncJob.this);
-            usingGestureConnection = session.canReuseForBackground(ring);
-            if (!usingGestureConnection && !BleSession.claimBackground(preempt)) {
+            main.postDelayed(timeout, CAPTURE_TIMEOUT);
+            // Prefer same SyncEngine as foreground (reuse gesture GATT).
+            if (session.captureViaEngine(ring, this::onEngineFinished)) {
+                usingGestureConnection = true;
+                usingEngine = true;
+                reading = true;
+                zone = ZoneId.systemDefault();
+                return;
+            }
+            if (!BleSession.claimBackground(preempt)) {
                 completed = true;
                 runtime.settings.status(ring, 0, "正在使用戒指，将在以后重试");
                 finish(false);
-                return;
-            }
-            main.postDelayed(timeout, CAPTURE_TIMEOUT);
-            if (usingGestureConnection) {
-                session.syncForBackground(daysToRead(), this::canContinue, this);
                 return;
             }
             try {
@@ -134,27 +136,45 @@ public final class SyncJob extends JobService {
             }
         }
 
-        @Override public void onState(RingClient.State state, String detail) {
+        /** SyncEngine terminal callback — samples already saved by RingSession. */
+        private void onEngineFinished() {
             if (completed) return;
+            completed = true;
+            main.removeCallbacks(timeout);
+            BleSession.releaseBackground(preempt);
+            String outcome = stopping != null ? stopping
+                    : RingSession.get(SyncJob.this).syncEngine().reason();
+            boolean success = RingSession.get(SyncJob.this).syncEngine().state()
+                    == SyncEngine.State.DONE;
+            runtime.storage.execute(() -> {
+                try {
+                    if (success) runtime.settings.markCaptureComplete(ring);
+                    runtime.settings.status(ring, 0,
+                            (outcome == null || outcome.isEmpty() ? (success ? "后台同步完成" : "后台同步未完成") : outcome));
+                    RingSession.get(SyncJob.this).refreshBatteryAfterBackgroundSync();
+                } catch (RuntimeException e) {
+                    runtime.settings.status(ring, 0, "无法更新采集状态（" + e.getClass().getSimpleName() + "）");
+                }
+                finish(false);
+            });
+        }
+
+        @Override public void onState(RingClient.State state, String detail) {
+            if (completed || usingEngine) return;
             if (state == RingClient.State.READY && !reading) {
                 if (!runtime.settings.collects(ring)) {
                     end("后台采集已关闭");
                     return;
                 }
-                client.sync(daysToRead(), this::canContinue);
+                // Own short-lived client: same SyncPlanner window as SyncEngine (no daysToRead heuristic).
+                reading = true;
+                zone = ZoneId.systemDefault();
+                boolean[] plan = RingSession.get(SyncJob.this).planForBackgroundCapture(ring);
+                client.sync(plan, SyncPlanner.serialDays(plan), this::canContinue);
             } else if (state == RingClient.State.IDLE && !reading) {
                 // When reading, the partial onSyncResult follows IDLE synchronously.
                 complete(Collections.emptyList(), false, detail);
             }
-        }
-
-        private int daysToRead() {
-            reading = true;
-            zone = ZoneId.systemDefault();
-            LocalDate today = LocalDate.now(zone);
-            long last = runtime.settings.lastComplete(ring);
-            return last == 0 ? 2 : (int) Math.min(7, Math.max(2, 1 + ChronoUnit.DAYS.between(
-                    Instant.ofEpochMilli(last).atZone(zone).toLocalDate(), today)));
         }
 
         private boolean canContinue() {
@@ -162,7 +182,13 @@ public final class SyncJob extends JobService {
         }
 
         @Override public void onDevice(RingClient.Discovery device) {}
-        @Override public void onBattery(int percent) {}
+        @Override public void onBattery(int percent) {
+            RingSession.get(SyncJob.this).noteBattery(percent);
+        }
+
+        @Override public void onBattery(int percent, boolean charging) {
+            RingSession.get(SyncJob.this).noteBatteryCharging(ring, percent, charging);
+        }
 
         @Override public void onSyncResult(List<Sample> samples, boolean complete, String detail) {
             complete(samples, complete, detail);
@@ -176,6 +202,11 @@ public final class SyncJob extends JobService {
         private void end(String reason) {
             if (completed || stopping != null) return;
             stopping = reason;
+            if (usingEngine) {
+                // Let SyncEngine finish / publish so onEngineFinished runs once.
+                RingSession.get(SyncJob.this).syncEngine().abortForUserAction();
+                return;
+            }
             if (usingGestureConnection) return; // Let the in-flight request finish before stopping the shared batch.
             if (client != null) client.close();
             if (!completed) complete(Collections.emptyList(), false, reason);
@@ -191,6 +222,7 @@ public final class SyncJob extends JobService {
             runtime.storage.execute(() -> {
                 try {
                     if (success || !samples.isEmpty()) runtime.save(SyncJob.this, ring, samples, zone, success);
+                    RingSession.get(SyncJob.this).refreshBatteryAfterBackgroundSync();
                     if (success) runtime.settings.markCaptureComplete(ring);
                     runtime.settings.status(ring, 0, outcome + " · 已保存 " + samples.size() + " 条");
                 } catch (RuntimeException e) {

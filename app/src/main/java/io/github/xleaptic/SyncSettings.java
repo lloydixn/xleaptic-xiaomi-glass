@@ -34,6 +34,12 @@ final class SyncSettings {
         return !ring.isEmpty() && ring.equals(ring()) && prefs.getBoolean(ring + ".collect", false);
     }
 
+    /** 权限与保活页的后台同步排程开关：只切换后台采集总开关，保留 API key 与导出目标设置。 */
+    synchronized boolean setCollects(String ringName, boolean collect) {
+        if (ringName == null || ringName.isEmpty() || !ringName.equals(ring())) return false;
+        return prefs.edit().putBoolean(ringName + ".collect", collect).commit();
+    }
+
     boolean enabled(String ring, int target) {
         return collects(ring) && prefs.getBoolean(ring + ".target." + target, false);
     }
@@ -127,6 +133,11 @@ final class SyncSettings {
         if (complete || any) edit.putLong("sync." + ring, now)
                 .putString("result." + ring, complete ? "" : "（部分同步）");
         edit.apply();
+    }
+
+    /** T21：最近一次成功保存数据的本地时间（秒级精度不需要；无记录返回 0）。 */
+    long lastSync(String ring) {
+        return ring == null || ring.isEmpty() ? 0 : device.getLong("sync." + ring, 0);
     }
 
     void markCaptureComplete(String ring) {

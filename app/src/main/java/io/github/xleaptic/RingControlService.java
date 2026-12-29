@@ -26,6 +26,7 @@ import android.view.accessibility.AccessibilityWindowInfo;
 import android.widget.Toast;
 
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 import io.github.xleaptic.GestureActions.Action;
 
@@ -36,6 +37,24 @@ public final class RingControlService extends AccessibilityService {
     private static final long TAP_DURATION_MS = 65L;
     /** 比原来的 150ms 更接近真人滑屏，降低瞬时 fling 速度，视频页切换更稳。 */
     private static final long SWIPE_DURATION_MS = 220L;
+    private static final CopyOnWriteArrayList<Runnable> FOREGROUND_LISTENERS = new CopyOnWriteArrayList<>();
+
+    /** Lightweight listener notified when the foreground app package changes (gesture page refresh). */
+    static void addForegroundListener(Runnable listener) {
+        if (listener != null && !FOREGROUND_LISTENERS.contains(listener)) FOREGROUND_LISTENERS.add(listener);
+    }
+
+    static void removeForegroundListener(Runnable listener) {
+        if (listener != null) FOREGROUND_LISTENERS.remove(listener);
+    }
+
+    private static void notifyForegroundListeners() {
+        for (Runnable listener : FOREGROUND_LISTENERS) {
+            try {
+                listener.run();
+            } catch (RuntimeException ignored) {}
+        }
+    }
     private RingSession session;
     private volatile String cachedPackage;
     private volatile long cachedAt;
@@ -121,8 +140,10 @@ public final class RingControlService extends AccessibilityService {
 
     private void rememberPackage(String pkg) {
         if (pkg == null || pkg.isEmpty() || isOverlayPackage(pkg)) return;
+        boolean changed = !pkg.equals(cachedPackage);
         cachedPackage = pkg;
         cachedAt = SystemClock.uptimeMillis();
+        if (changed) notifyForegroundListeners();
     }
 
     void invalidateForegroundCache() {
