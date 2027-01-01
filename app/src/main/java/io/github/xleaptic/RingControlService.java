@@ -25,6 +25,7 @@ import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
 import android.widget.Toast;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 
@@ -34,6 +35,8 @@ public final class RingControlService extends AccessibilityService {
     private static final String TAG = "Xleaptic";
     private static final long[] OVERLAY_RETRY_MS = { 250L, 750L, 1500L };
     private static final long PACKAGE_CACHE_MS = 800L;
+    /** 主动查询失败时旧缓存的最大回退宽限（ms），超时返回 null，不再无限期沿用旧包名。 */
+    private static final long STALE_CACHE_FALLBACK_MS = 2_000L;
     private static final long TAP_DURATION_MS = 65L;
     /** 比原来的 150ms 更接近真人滑屏，降低瞬时 fling 速度，视频页切换更稳。 */
     private static final long SWIPE_DURATION_MS = 220L;
@@ -131,11 +134,17 @@ public final class RingControlService extends AccessibilityService {
     @Override public void onAccessibilityEvent(AccessibilityEvent event) {
         if (event == null) return;
         int type = event.getEventType();
-        if (type != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
-                && type != AccessibilityEvent.TYPE_WINDOWS_CHANGED) return;
-        CharSequence name = event.getPackageName();
-        if (name != null) rememberPackage(name.toString());
-        else invalidateForegroundCache();
+        if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            // 从桌面启动 App 后，桌面常在目标 App 已在前台时补发迟到的 WINDOW_STATE_CHANGED（事件包名为桌面），
+            // 直接把 event.getPackageName() 写进缓存会覆盖 openApp 刚写入的目标包名，导致手势被误判回桌面方案。
+            // 这里只作废缓存并通知界面刷新；保留 cachedPackage 作为 2s 宽限兜底，下次 currentPackage() 实时查询焦点窗口。
+            invalidateForegroundCache();
+            notifyForegroundListeners();
+        } else if (type == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
+            // TYPE_WINDOWS_CHANGED 可由桌面小组件/壁纸/弹窗更新触发，其 packageName 不等于前台应用；
+            // 只作废缓存让下次查询焦点窗口，绝不把事件来源包名直接写进前台缓存。
+            invalidateForegroundCache();
+        }
     }
 
     private void rememberPackage(String pkg) {
@@ -182,7 +191,7 @@ public final class RingControlService extends AccessibilityService {
         return true;
     }
 
-    /** 当前前台窗口包名（优先使用无障碍事件缓存；缓存过期或平板事件缺失时主动查询当前焦点窗口）。 */
+    /** 当前前台窗口包名（优先使用无障碍事件缓存；缓存过期或事件仅作废缓存时主动查询当前焦点窗口）。 */
     String currentPackage() {
         long now = SystemClock.uptimeMillis();
         String cached = cachedPackage;
@@ -192,52 +201,57 @@ public final class RingControlService extends AccessibilityService {
             rememberPackage(fresh);
             return fresh;
         }
-        return cached;
+        // 主动查询失败时仅在 2s 宽限内回退旧缓存，超时返回 null，绝不无限期沿用几分钟前的桌面/音乐旧包名。
+        // 注意这里不调用 rememberPackage，避免给旧缓存续命。
+        return ForegroundPackageResolver.resolve(cached, cachedAt, now, fresh, STALE_CACHE_FALLBACK_MS);
     }
 
     @SuppressWarnings("deprecation")
     private String queryForegroundPackage() {
-        // 优先按 Z-order 遍历当前应用窗口：平板/多窗口/HyperOS 上比只依赖 getRootInActiveWindow 更可靠。
+        // 收集所有应用窗口的焦点/活跃标志与可读包名（根节点暂不可读时保留窗口焦点标志），交由纯函数统一选择，
+        // 避免音乐等窗口节点读取失败时退回到背景桌面窗口（first）而被误判成桌面方案。
+        List<ForegroundPackageResolver.WindowCandidate> candidates = new ArrayList<>();
         List<AccessibilityWindowInfo> windows = getWindows();
-        String focused = null, active = null, first = null;
         if (windows != null) {
             try {
                 for (AccessibilityWindowInfo window : windows) {
-                    if (window == null || window.getType() != AccessibilityWindowInfo.TYPE_APPLICATION) continue;
-                    AccessibilityNodeInfo node = Build.VERSION.SDK_INT >= 33 ? window.getRoot(0) : window.getRoot();
-                    if (node == null) continue;
-                    String pkg;
-                    try {
-                        CharSequence name = node.getPackageName();
-                        pkg = name == null ? null : name.toString();
-                    } finally {
-                        node.recycle();
+                    if (window == null) continue;
+                    boolean appWindow = window.getType() == AccessibilityWindowInfo.TYPE_APPLICATION;
+                    boolean focused = window.isFocused();
+                    boolean active = window.isActive();
+                    String pkg = null;
+                    if (appWindow) {
+                        AccessibilityNodeInfo node = Build.VERSION.SDK_INT >= 33 ? window.getRoot(0) : window.getRoot();
+                        if (node != null) {
+                            try {
+                                CharSequence name = node.getPackageName();
+                                String raw = name == null ? null : name.toString();
+                                if (raw != null && !raw.isEmpty() && !isOverlayPackage(raw)) pkg = raw;
+                            } finally {
+                                node.recycle();
+                            }
+                        }
                     }
-                    if (pkg == null || pkg.isEmpty() || isOverlayPackage(pkg)) continue;
-                    if (window.isFocused()) {
-                        focused = pkg;
-                        break;
-                    }
-                    if (window.isActive() && active == null) active = pkg;
-                    if (first == null) first = pkg;
+                    candidates.add(new ForegroundPackageResolver.WindowCandidate(appWindow, focused, active, pkg));
                 }
             } finally {
                 for (AccessibilityWindowInfo window : windows) if (window != null) window.recycle();
             }
         }
-        if (focused != null) return focused;
-        if (active != null) return active;
-        if (first != null) return first;
+        return ForegroundPackageResolver.pickWindow(candidates, this::activeRootPackage);
+    }
+
+    @SuppressWarnings("deprecation")
+    private String activeRootPackage() {
         AccessibilityNodeInfo root = getRootInActiveWindow();
-        if (root != null) {
-            try {
-                CharSequence name = root.getPackageName();
-                if (name != null && !isOverlayPackage(name.toString())) return name.toString();
-            } finally {
-                root.recycle();
-            }
+        if (root == null) return null;
+        try {
+            CharSequence name = root.getPackageName();
+            String pkg = name == null ? null : name.toString();
+            return pkg != null && !pkg.isEmpty() && !isOverlayPackage(pkg) ? pkg : null;
+        } finally {
+            root.recycle();
         }
-        return null;
     }
 
     private static boolean isOverlayPackage(String pkg) {

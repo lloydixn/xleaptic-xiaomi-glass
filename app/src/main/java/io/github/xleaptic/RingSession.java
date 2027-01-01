@@ -473,8 +473,14 @@ final class RingSession implements RingClient.Listener {
         GestureSchemes.Scene scene = ContextRouter.scene(glassesMode, musicPlaying, musicSessionActive,
                 foregroundPackage, context, scope);
         GestureActions.Action action = GestureSchemes.action(context, scene, gesture);
+        Boolean recording = glassesMode.recordingState();
         android.util.Log.i("Xleaptic", "route scene=" + scene + " action=" + action + " music=" + musicKind
-                + " fg=" + foregroundPackage + " notify=" + notificationAccess);
+                + " fg=" + foregroundPackage + " notify=" + notificationAccess
+                + (recording == null ? "" : " rec=" + recording));
+        if (ContextRouter.suppressGlassesAction(action, recording)) {
+            android.util.Log.i("Xleaptic", "route suppressed (recording=" + recording + ") action=" + action);
+            return;
+        }
         GestureActions.runSelected(context, client, state == RingClient.State.READY, control, foreground,
                 address, gesture, scene, action, musicPlaying, foregroundPackage);
     }
