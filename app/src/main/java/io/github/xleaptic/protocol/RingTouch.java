@@ -33,6 +33,12 @@ public final class RingTouch {
         return event >= 1 && event <= 4 ? event : 0;
     }
 
+    /** 距离本组收尾截止还剩多少毫秒；0 表示已到点或已超窗。 */
+    public static long remainingWindow(long lastTap, long now) {
+        long left = TAP_WINDOW_MS - (now - lastTap);
+        return left > 0L ? left : 0L;
+    }
+
     /** Consecutive taps are delivered exactly once, after the last possible grouping. */
     public void accept(int event, long now, Consumer<Gesture> output) {
         if (event == 3) {

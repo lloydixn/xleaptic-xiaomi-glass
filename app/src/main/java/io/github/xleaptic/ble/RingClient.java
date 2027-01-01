@@ -145,6 +145,12 @@ public final class RingClient {
     }
 
     private static final class Request {
+        /** T48 队列优先级：普通同步/命令=0，消息/来电提醒=1，停震=2，手动测量停止包=3。 */
+        static final int PRIORITY_NORMAL = 0;
+        static final int PRIORITY_ALERT = 1;
+        static final int PRIORITY_STOP = 2;
+        static final int PRIORITY_MANUAL_STOP = 3;
+
         final String label;
         final boolean serial;
         final byte[] packet;
@@ -153,6 +159,8 @@ public final class RingClient {
         final SyncReport.Row row;
         final int manualType;
         final boolean manualStop;
+        final int priority;
+        final long enqueuedAt;
 
         Request(String label, boolean serial, byte[] packet, int timeoutMs, Response response) {
             this(label, serial, packet, timeoutMs, response, null, 0, false);
@@ -164,6 +172,11 @@ public final class RingClient {
 
         Request(String label, boolean serial, byte[] packet, int timeoutMs, Response response, SyncReport.Row row,
                 int manualType, boolean manualStop) {
+            this(label, serial, packet, timeoutMs, response, row, manualType, manualStop, PRIORITY_NORMAL);
+        }
+
+        Request(String label, boolean serial, byte[] packet, int timeoutMs, Response response, SyncReport.Row row,
+                int manualType, boolean manualStop, int priority) {
             this.label = label;
             this.serial = serial;
             this.packet = packet;
@@ -172,6 +185,8 @@ public final class RingClient {
             this.row = row;
             this.manualType = manualType;
             this.manualStop = manualStop;
+            this.priority = priority;
+            this.enqueuedAt = SystemClock.elapsedRealtime();
         }
     }
 
@@ -181,7 +196,7 @@ public final class RingClient {
     private Runnable stopWatchingHandoff;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final GattLink link;
-    private final ArrayDeque<Request> queue = new ArrayDeque<>();
+    private final List<Request> queue = new ArrayList<>();
     private final ArrayList<String> failures = new ArrayList<>();
     private final Runnable timeout = this::onTimeout;
     private State state = State.IDLE;
@@ -205,11 +220,22 @@ public final class RingClient {
     private final RingTouch touch = new RingTouch();
     /** TYPE_BATTERY=12 notify arrived while busy — refresh opcode 3 when idle. */
     private boolean pendingBatteryRefresh;
+    private long lastButtonAt = -1;
     private final Runnable finishTaps = this::flushTaps;
 
     private void flushTaps() {
         releaseTapWakeLock();
         touch.flush(listener::onGesture);
+    }
+
+    /** 连击窗的截止时刻 = 最后一击的到帧时刻 + TAP_WINDOW_MS；按到帧时间算剩余，避免处理延迟吃掉窗口。 */
+    private void scheduleFinishTaps(long lastTapArrival) {
+        long remaining = RingTouch.remainingWindow(lastTapArrival, SystemClock.elapsedRealtime());
+        if (remaining <= 0L) {
+            flushTaps();
+            return;
+        }
+        main.postDelayed(finishTaps, remaining);
     }
 
     private void holdTapWakeLock() {
@@ -657,8 +683,8 @@ public final class RingClient {
 
             @Override public boolean settleReady() { return reply.settleReady(); }
         };
-        queue.addFirst(new Request(label, true, RingProtocol.sleepFallbackRequest(daysBack),
-                SLEEP_TIMEOUT_MS, response, row));
+        queue.add(0, new Request(label, true, RingProtocol.sleepFallbackRequest(daysBack),
+                SLEEP_TIMEOUT_MS, response, row, 0, false, Request.PRIORITY_ALERT));
     }
 
     private static boolean planned(boolean[] plan, LocalDate day, LocalDate today) {
@@ -703,13 +729,13 @@ public final class RingClient {
         if (state != State.READY && state != State.SYNCING) return false;
         if (displayText == null || displayText.isEmpty()) return false;
         boolean idle = active == null;
-        enqueue("ANCS预热 call",
+        enqueueWithPriority("ANCS预热 call",
                 io.github.xleaptic.protocol.ReminderProtocol.setAncs(
-                        io.github.xleaptic.protocol.MessagingAppKind.CALL, true), 3000, null);
+                        io.github.xleaptic.protocol.MessagingAppKind.CALL, true), 3000, Request.PRIORITY_ALERT);
         java.util.List<byte[]> frames = io.github.xleaptic.protocol.ReminderProtocol.pushMsgFrames(
                 io.github.xleaptic.protocol.ReminderProtocol.TYPE_PHONE_RING, displayText);
         if (frames.isEmpty()) return false;
-        for (byte[] packet : frames) enqueue("来电推送", packet, 3000, null);
+        for (byte[] packet : frames) enqueueWithPriority("来电推送", packet, 3000, Request.PRIORITY_ALERT);
         if (idle) next();
         return true;
     }
@@ -721,12 +747,12 @@ public final class RingClient {
         if (state != State.READY && state != State.SYNCING) return false;
         if (kind == null || text == null || text.isEmpty()) return false;
         boolean idle = active == null;
-        enqueue("ANCS预热 " + kind.hostKey,
-                io.github.xleaptic.protocol.ReminderProtocol.setAncs(kind, true), 3000, null);
+        enqueueWithPriority("ANCS预热 " + kind.hostKey,
+                io.github.xleaptic.protocol.ReminderProtocol.setAncs(kind, true), 3000, Request.PRIORITY_ALERT);
         java.util.List<byte[]> frames = io.github.xleaptic.protocol.ReminderProtocol.pushMsgFrames(
                 kind.pushMsgType & 0xff, text);
         if (frames.isEmpty()) return false;
-        for (byte[] packet : frames) enqueue("消息推送", packet, 3000, null);
+        for (byte[] packet : frames) enqueueWithPriority("消息推送", packet, 3000, Request.PRIORITY_ALERT);
         if (idle) next();
         return true;
     }
@@ -764,8 +790,11 @@ public final class RingClient {
     public boolean stopCallVibration() {
         if (state != State.READY && state != State.SYNCING) return false;
         boolean idle = active == null;
-        enqueue("停止来电振动",
-                io.github.xleaptic.protocol.ReminderProtocol.stopCallVibration(), 3000, null);
+        // T48: 先清掉尚未发出的来电推送与旧停震帧，防止 stop 发完后残留的 114 分片又把戒指震动触发。
+        queue.removeIf(r -> "来电推送".equals(r.label) || "ANCS预热 call".equals(r.label)
+                || "停止来电振动".equals(r.label));
+        enqueueWithPriority("停止来电振动",
+                io.github.xleaptic.protocol.ReminderProtocol.stopCallVibration(), 3000, Request.PRIORITY_STOP);
         if (idle) next();
         return true;
     }
@@ -869,8 +898,8 @@ public final class RingClient {
         if (!ManualMeasureProtocol.shouldSendStop(lastManualStopType, lastManualStopAt, type, now)) return;
         lastManualStopAt = now;
         lastManualStopType = type;
-        queue.addFirst(new Request("停止测量", false, ManualMeasureProtocol.stopCommand(type), 2000,
-                null, null, type, true));
+        queue.add(0, new Request("停止测量", false, ManualMeasureProtocol.stopCommand(type), 2000,
+                null, null, type, true, Request.PRIORITY_MANUAL_STOP));
     }
 
     public int syncDone() { return syncDone; }
@@ -1044,6 +1073,23 @@ public final class RingClient {
         queue.add(new Request(label, false, packet, timeoutMs, response, row));
     }
 
+    /**
+     * T48 高优提醒入队：按 priority 找插入位（同级 FIFO，且不越过队首已排队的更高优先级项，如停止测量包），
+     * 出队仍由 next() 按队首顺序 poll，不改变原有 add(0,…) / add 的顺序语义。
+     */
+    private void enqueueWithPriority(String label, byte[] packet, int timeoutMs, int priority) {
+        int index = 0;
+        for (int i = 0; i < queue.size(); i++) {
+            if (queue.get(i).priority >= priority) index++;
+            else break;
+        }
+        queue.add(index, new Request(label, false, packet, timeoutMs, null, null, 0, false, priority));
+    }
+
+    private Request pollFirst() {
+        return queue.isEmpty() ? null : queue.remove(0);
+    }
+
     private void next() {
         main.removeCallbacks(timeout);
         if (keepSyncing != null && !keepSyncing.getAsBoolean()) {
@@ -1051,15 +1097,22 @@ public final class RingClient {
             return;
         }
         if (active != null && syncing) syncDone++;
-        active = queue.poll();
+        active = pollFirst();
         if (active != null && !active.serial && active.packet[0] == 72 && todayHasSteps)
-            active = queue.poll();
+            active = pollFirst();
         if (active == null) {
             boolean complete = failures.isEmpty();
             finishBatch(complete ? success : "未完成：" + String.join("、", failures), complete);
             return;
         }
-        status(State.SYNCING, active.label);
+        // T48: 非健康同步批次中的高优提醒帧不切 SYNCING，避免每次震动都让状态在 SYNCING/READY 间抖动。
+        if (active.priority == Request.PRIORITY_NORMAL || syncing) {
+            status(State.SYNCING, active.label);
+        } else {
+            android.util.Log.i("T48_BLE", "urgent start label=" + active.label + " prio=" + active.priority
+                    + " waitedMs=" + (SystemClock.elapsedRealtime() - active.enqueuedAt)
+                    + " remainQueue=" + queue.size());
+        }
         writeDone = false;
         settling = false;
         responseDone = active.response == null;
@@ -1084,7 +1137,8 @@ public final class RingClient {
             lastReport = finishedReport;
             android.util.Log.i("Xleaptic", finishedReport.format());
         }
-        status(State.READY, detail);
+        // T48: 高优提醒未切过 SYNCING 时已是 READY，避免重复回调一次假 READY。
+        if (state != State.READY) status(State.READY, detail);
         if (result != null) listener.onSyncResult(result, complete, detail);
         if (finished != null) finished.run();
         if (pendingBatteryRefresh && state == State.READY) readBattery();
@@ -1096,15 +1150,18 @@ public final class RingClient {
         if (responseDone) next();
     }
 
-    void received(boolean serial, byte[] data) {
+    /** arrivalElapsed：该帧在 GATT 回调线程的到帧时刻（SystemClock.elapsedRealtime），不是主线程处理时刻。 */
+    void received(boolean serial, byte[] data, long arrivalElapsed) {
         if (!serial && (state == State.READY || state == State.SYNCING)) {
             int event = RingTouch.buttonEvent(data);
             if (event != 0) {
-                android.util.Log.i("Xleaptic", "ring button event=" + event);
+                long gap = lastButtonAt < 0 ? -1 : arrivalElapsed - lastButtonAt;
+                lastButtonAt = arrivalElapsed;
+                android.util.Log.i("Xleaptic", "ring button event=" + event + " gap=" + gap);
                 main.removeCallbacks(finishTaps);
                 if (event == 3) holdTapWakeLock();
-                touch.accept(event, SystemClock.elapsedRealtime(), listener::onGesture);
-                if (touch.hasPendingTaps()) main.postDelayed(finishTaps, RingTouch.TAP_WINDOW_MS);
+                touch.accept(event, arrivalElapsed, listener::onGesture);
+                if (touch.hasPendingTaps()) scheduleFinishTaps(arrivalElapsed);
                 else releaseTapWakeLock();
                 return;
             }

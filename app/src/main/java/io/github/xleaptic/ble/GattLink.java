@@ -18,6 +18,7 @@ import android.content.Context;
 import android.os.Build;
 import android.os.Handler;
 import android.os.ParcelUuid;
+import android.os.SystemClock;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
@@ -279,8 +280,9 @@ final class GattLink {
     }
 
     private void notification(BluetoothGatt source, BluetoothGattCharacteristic c, byte[] bytes) {
+        long arrivedAt = SystemClock.elapsedRealtime();
         dispatch(source, () -> {
-            if (c == commandRx || c == serialRx) owner.received(c == serialRx, bytes);
+            if (c == commandRx || c == serialRx) owner.received(c == serialRx, bytes, arrivedAt);
         });
     }
 

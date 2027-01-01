@@ -61,4 +61,54 @@ public class RingTouchTest {
         assertEquals(Collections.singletonList(Gesture.TRIPLE_TAP), events);
         assertFalse(touch.hasPendingTaps());
     }
+
+    @Test public void remainingWindowCountsDownFromArrivalDeadline() {
+        assertEquals(400L, RingTouch.remainingWindow(0L, 0L));
+        assertEquals(250L, RingTouch.remainingWindow(0L, 150L));
+        assertEquals(0L, RingTouch.remainingWindow(0L, 400L));
+        assertEquals(0L, RingTouch.remainingWindow(0L, 401L));
+        assertEquals(0L, RingTouch.remainingWindow(0L, 999L));
+    }
+
+    @Test public void gapOfExactlyWindowStaysInSameGroup() {
+        RingTouch touch = new RingTouch();
+        List<Gesture> events = new ArrayList<>();
+        touch.accept(3, 0, events::add);
+        touch.accept(3, 400, events::add);
+        assertTrue(events.isEmpty());
+        touch.flush(events::add);
+        assertEquals(Collections.singletonList(Gesture.DOUBLE_TAP), events);
+    }
+
+    @Test public void gapOverWindowFlushesPreviousAsSingleBeforeNextGroup() {
+        RingTouch touch = new RingTouch();
+        List<Gesture> events = new ArrayList<>();
+        touch.accept(3, 0, events::add);
+        touch.accept(3, 401, events::add);
+        assertEquals(Collections.singletonList(Gesture.SINGLE_TAP), events);
+        touch.flush(events::add);
+        assertEquals(Arrays.asList(Gesture.SINGLE_TAP, Gesture.SINGLE_TAP), events);
+    }
+
+    @Test public void arrivalStampsDecideGroupingIndependentOfProcessingDelay() {
+        // 第 2 击到帧只比第 1 击晚 150ms（即使主线程在之后才处理），仍应归为同一组双击。
+        RingTouch touch = new RingTouch();
+        List<Gesture> events = new ArrayList<>();
+        touch.accept(3, 1000, events::add);
+        touch.accept(3, 1150, events::add);
+        touch.flush(events::add);
+        assertEquals(Collections.singletonList(Gesture.DOUBLE_TAP), events);
+    }
+
+    @Test public void fourthTapAfterTripleStartsNewSequence() {
+        RingTouch touch = new RingTouch();
+        List<Gesture> events = new ArrayList<>();
+        touch.accept(3, 0, events::add);
+        touch.accept(3, 150, events::add);
+        touch.accept(3, 300, events::add);
+        assertEquals(Collections.singletonList(Gesture.TRIPLE_TAP), events);
+        touch.accept(3, 450, events::add);
+        touch.flush(events::add);
+        assertEquals(Arrays.asList(Gesture.TRIPLE_TAP, Gesture.SINGLE_TAP), events);
+    }
 }

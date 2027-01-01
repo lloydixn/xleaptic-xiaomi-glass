@@ -23,6 +23,7 @@ final class GlassesMode {
     static final String ACTION_SESSION_STATE = "wtf.mahdi.glassesconnect.action.SESSION_STATE";
     static final String EXTRA_READY = "ready";
     static final String EXTRA_ADDRESS = "address";
+    static final String EXTRA_RECORDING = "recording";
     static final String XIAOLINK_PACKAGE = "wtf.mahdi.glassesconnect";
     static final long FRESH_MS = 60_000L;
     private static final String PREFS = "glasses_mode";
@@ -40,6 +41,7 @@ final class GlassesMode {
     private long lastHeartbeat = -1L;
     private boolean heartbeatReady;
     private String heartbeatAddress = "";
+    private Boolean recording;
 
     private final BroadcastReceiver receiver = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent intent) {
@@ -54,6 +56,9 @@ final class GlassesMode {
                     lastHeartbeat = SystemClock.elapsedRealtime();
                     heartbeatReady = ready;
                     heartbeatAddress = addr;
+                    // 向后兼容：新版 XiaoLink 会话广播携带 recording（是否录像中）；旧版无该字段时置 null，绝不残留旧值。
+                    recording = intent.hasExtra(EXTRA_RECORDING)
+                            ? intent.getBooleanExtra(EXTRA_RECORDING, false) : null;
                     if (ready) {
                         if (!addr.isEmpty() && !addr.equalsIgnoreCase(address)) {
                             address = addr.toUpperCase(Locale.ROOT);
@@ -188,6 +193,12 @@ final class GlassesMode {
 
     synchronized boolean xiaolinkReady() {
         return heartbeatReady && xiaolinkFresh();
+    }
+
+    /** 录像状态三态值：true=录像中，false=明确未录像，null=未知（旧版 XiaoLink 未带字段或心跳已过期）。 */
+    synchronized Boolean recordingState() {
+        if (!xiaolinkFresh()) return null;
+        return recording;
     }
 
     synchronized XiaoLinkState xiaolinkState() {

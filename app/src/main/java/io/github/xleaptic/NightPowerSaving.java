@@ -12,6 +12,28 @@ final class NightPowerSaving {
 
     private NightPowerSaving() {}
 
+    /**
+     * 我的页紧凑设备条：夜间省电已开启、当前在夜间窗口内，且戒指既未连接也不在搜索/连接中时，
+     * 显示「夜间省电中 · 恢复时间」而不是「未连接」。恢复时间是窗口结束时刻，沿用滑轨标签规则
+     * （午夜之后加「次日」，默认「次日 07:00」）。只改显示文字，不改连接行为。
+     * 返回 null 表示沿用原有状态文字。
+     */
+    static String myPageNightStatus(boolean nightActive, boolean connected, boolean searching, int endAxis) {
+        if (!nightActive || connected || searching) return null;
+        return "夜间省电中 · " + SyncScheduleSettings.axisLabel(endAxis) + " 恢复";
+    }
+
+    /**
+     * 夜间省电状态文字下方的说明。按钮仍是原来的「连接戒指」，行为不变：
+     * 夜间省电期间连上后，若不在同步，会再次断开。
+     */
+    static String myPageNightNote() {
+        return "夜间省电期间，应用主动断开了手势保活长连接，并停止自动同步，这不是蓝牙故障。"
+                + "双击戒指可以唤醒戒指本身，但应用此时没有保持连接，收不到这次双击，也不会因此重新连接。"
+                + "点「连接戒指」仍会尝试连接，但夜间省电期间连上后会再次断开；"
+                + "关闭夜间省电模式，或到恢复时间后，会按你原来的开关恢复连接与同步。";
+    }
+
     static boolean active(Context context) {
         return active(new SyncScheduleSettings(context), System.currentTimeMillis());
     }

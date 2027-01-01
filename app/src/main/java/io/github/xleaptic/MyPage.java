@@ -199,11 +199,7 @@ final class MyPage implements MainTab {
         ui.gap(root, 10);
         }
 
-        if (state == RingClient.State.IDLE || state == RingClient.State.SCANNING) {
-            discoveries = ui.col();
-            root.addView(discoveries);
-            renderDevices();
-        }
+        // T48: 扫描列表由 renderCompactRingHeader 在扫描态放入设备卡片内部（按 Lux 三状态预览）。
 
         loadTodayLog();
         renderBaselineCard();
@@ -655,7 +651,7 @@ final class MyPage implements MainTab {
             else showDiscovery(device);
         }
         if (others == 0) return;
-        Button toggle = ui.button((showOtherDevices ? "收起" : "展开") + "其他蓝牙设备（" + others + "）",
+        Button toggle = ui.button((showOtherDevices ? "收起" : "展开") + "其他蓝牙设备 (" + others + ")",
                 false, () -> {
                     showOtherDevices = !showOtherDevices;
                     renderDevices();
@@ -741,6 +737,8 @@ final class MyPage implements MainTab {
 
     private void connectTo(String mac) {
         pendingAddress = mac;
+        // T48: 手动从扫描列表发起连接前清除手动断开的暂停标记，否则 paused 会残留导致手势保活/后台同步失效。
+        RingHandoff.resume(host, mac);
         RingClient.Discovery device = found.get(mac);
         String connectingName = mac.equals(session.address()) ? session.deviceName() : "";
         if (device != null && !device.name.isEmpty()) connectingName = device.name;
@@ -1002,13 +1000,25 @@ final class MyPage implements MainTab {
         host.runOnUiThread(() -> host.toast(msg + " · " + e.getMessage()));
     }
 
-    /** 按预览紧凑设备条重构：名称、连接状态、电量 / 同步 / 信号、主按钮、说明。不含预览专用的状态切换器。 */
+    /** T48 按 Lux 三状态预览：已连接（标题行含纯文字「断开」）、未连接（搜寻戒指）、正在扫描（停止扫描+结果+禁用断开）。 */
     private void renderCompactRingHeader(String address, RingClient.State state, boolean paused) {
         boolean hasRing = address != null && !address.isEmpty();
-        boolean searching = state == RingClient.State.SCANNING || state == RingClient.State.CONNECTING;
+        boolean scanning = state == RingClient.State.SCANNING;
+        boolean connecting = state == RingClient.State.CONNECTING;
+        boolean searching = scanning || connecting;
         boolean connected = state == RingClient.State.READY || state == RingClient.State.SYNCING;
-        String status = connected ? "已连接" : searching ? (state == RingClient.State.CONNECTING ? "连接中" : "搜索中") : "未连接";
-        int statusColor = connected ? Ui.SUCCESS : searching ? Ui.WARNING : Ui.DANGER;
+        // 夜间省电提示保留：触发时在未连接卡显示 INFO 状态与底部说明，不破坏 T21。
+        SyncScheduleSettings nightSchedule = new SyncScheduleSettings(host);
+        String nightStatus = NightPowerSaving.myPageNightStatus(
+                NightPowerSaving.active(nightSchedule, System.currentTimeMillis()),
+                connected, searching, nightSchedule.nightEndAxis());
+        boolean nightSavingShown = nightStatus != null;
+        String status = connected ? "已连接" : searching ? (connecting ? "连接中" : "搜索中") : "未连接";
+        int statusColor = connected ? Ui.SUCCESS : searching ? Ui.WARNING : Ui.TEXT2;
+        if (nightSavingShown) {
+            status = nightStatus;
+            statusColor = Ui.INFO;
+        }
 
         LinearLayout card = ui.col();
         card.setBackground(ui.shape(Ui.CARD, ui.APPLE ? 20 : 24));
@@ -1016,70 +1026,98 @@ final class MyPage implements MainTab {
 
         LinearLayout head = ui.row();
         String name = session.deviceName();
-        TextView nameView = ui.text(name == null || name.isEmpty() ? "戒指" : name, 19, Ui.TEXT, true);
+        String title = connected && name != null && !name.isEmpty() ? name : "Leaptic 戒指";
+        TextView nameView = ui.text(title, 19, Ui.TEXT, true);
         ui.flex(head, nameView);
-        LinearLayout statusRow = ui.row();
-        View dot = new View(host);
-        android.graphics.drawable.GradientDrawable dotBg = new android.graphics.drawable.GradientDrawable();
-        dotBg.setShape(android.graphics.drawable.GradientDrawable.OVAL);
-        dotBg.setColor(statusColor);
-        dot.setBackground(dotBg);
-        statusRow.addView(dot, new LinearLayout.LayoutParams(ui.dp(8), ui.dp(8)));
-        ui.gap(statusRow, 6);
-        statusRow.addView(ui.text(status, 13, statusColor, true));
-        head.addView(statusRow);
+        if (connected) {
+            TextView disconnectView = ui.text("断开", 14, Ui.TEXT, false);
+            disconnectView.setGravity(Gravity.CENTER);
+            ui.pad(disconnectView, 6, 8);
+            disconnectView.setOnClickListener(v -> {
+                ui.enable(disconnectView, false);
+                session.disconnectByUser();
+            });
+            LinearLayout.LayoutParams dp = new LinearLayout.LayoutParams(-2, -2);
+            dp.rightMargin = ui.dp(8);
+            head.addView(disconnectView, dp);
+        }
+        if (connected || nightSavingShown) {
+            LinearLayout statusRow = ui.row();
+            View dot = new View(host);
+            android.graphics.drawable.GradientDrawable dotBg = new android.graphics.drawable.GradientDrawable();
+            dotBg.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+            dotBg.setColor(statusColor);
+            dot.setBackground(dotBg);
+            statusRow.addView(dot, new LinearLayout.LayoutParams(ui.dp(8), ui.dp(8)));
+            ui.gap(statusRow, 6);
+            statusRow.addView(ui.text(status, 13, statusColor, true));
+            head.addView(statusRow);
+        }
         card.addView(head);
 
-        int battery = session.batteryForNotification();
-        SyncEngine engine = session.syncEngine();
-        long last = hasRing ? Math.max(engine.lastAutoSync(address), engine.lastFullSync(address)) : 0;
-        String syncValue = last == 0 ? "--" : SyncEngine.stamp(last);
-        String batteryValue;
-        if (battery < 0) batteryValue = "--";
-        else if (!connected) batteryValue = battery + "%（上次）";
-        else batteryValue = battery + "%";
+        if (connected) {
+            int battery = session.batteryForNotification();
+            SyncEngine engine = session.syncEngine();
+            long last = hasRing ? Math.max(engine.lastAutoSync(address), engine.lastFullSync(address)) : 0;
+            String syncValue = last == 0 ? "--" : SyncEngine.stamp(last);
+            String batteryValue = battery < 0 ? "--" : battery + "%";
 
-        ui.gap(card, 14);
-        View topLine = new View(host);
-        topLine.setBackgroundColor(Ui.LINE);
-        card.addView(topLine, new LinearLayout.LayoutParams(-1, Math.max(1, ui.dp(1))));
-        deviceRow(card, "电量", batteryValue);
-        deviceRow(card, "最近同步", syncValue);
-        DeviceInfoStore info = session.deviceInfo();
-        String mac = hasRing ? address : "";
-        deviceRow(card, "固件", DeviceInfoStore.versionText(hasRing ? info.firmware(mac) : ""));
-        boolean chargingKnown = hasRing && info.chargingKnown(mac);
-        deviceRow(card, "充电中", DeviceInfoStore.chargingText(chargingKnown, chargingKnown && info.charging(mac)));
+            ui.gap(card, 12);
+            deviceRow(card, "电量", batteryValue);
+            deviceRow(card, "最近同步", syncValue);
+            DeviceInfoStore info = session.deviceInfo();
+            String mac = hasRing ? address : "";
+            deviceRow(card, "固件", DeviceInfoStore.versionText(hasRing ? info.firmware(mac) : ""));
+            boolean chargingKnown = hasRing && info.chargingKnown(mac);
+            deviceRow(card, "充电中", DeviceInfoStore.chargingText(chargingKnown, chargingKnown && info.charging(mac)));
 
-        if (engine.syncing()) {
+            if (engine.syncing()) {
+                ui.gap(card, 8);
+                android.widget.ProgressBar track = new android.widget.ProgressBar(host, null, android.R.attr.progressBarStyleHorizontal);
+                track.setIndeterminate(true);
+                card.addView(track, new LinearLayout.LayoutParams(-1, ui.dp(4)));
+            }
+
             ui.gap(card, 14);
-            android.widget.ProgressBar track = new android.widget.ProgressBar(host, null, android.R.attr.progressBarStyleHorizontal);
-            track.setIndeterminate(true);
-            card.addView(track, new LinearLayout.LayoutParams(-1, ui.dp(4)));
-        }
-
-        ui.gap(card, 14);
-        Button btn;
-        if (searching) {
-            btn = ui.button(state == RingClient.State.CONNECTING ? "取消连接" : "取消搜索", false, client::disconnect);
-        } else if (connected) {
-            btn = ui.button("立即同步", true, this::syncNow);
+            Button btn = ui.button("立即同步", true, this::syncNow);
             ui.enable(btn, state == RingClient.State.READY && !engine.syncing());
-        } else {
-            btn = ui.button("连接戒指", true, () -> beginBluetooth(hasRing ? address : null));
-        }
-        btn.setMinHeight(ui.dp(50));
-        card.addView(btn, new LinearLayout.LayoutParams(-1, -2));
+            btn.setMinHeight(ui.dp(50));
+            card.addView(btn, new LinearLayout.LayoutParams(-1, -2));
 
-        String note;
-        if (searching) note = "请将戒指靠近手机，必要时放回充电盒唤醒";
-        else if (connected) note = "后台每小时自动同步，打开 app 时同步一次";
-        else note = "连接后恢复数据同步与手势控制";
-        if (paused && !connected) note = "已暂停自动重连。" + note;
-        ui.gap(card, 11);
-        TextView noteView = ui.text(note, 12, Ui.TEXT2, false);
-        noteView.setGravity(Gravity.CENTER);
-        card.addView(noteView, new LinearLayout.LayoutParams(-1, -2));
+            ui.gap(card, 11);
+            TextView noteView = ui.text("后台每小时自动同步，打开 app 时同步一次", 12, Ui.TEXT2, false);
+            noteView.setGravity(Gravity.CENTER);
+            card.addView(noteView, new LinearLayout.LayoutParams(-1, -2));
+        } else {
+            ui.gap(card, 8);
+            String sub = scanning ? "正在扫描附近设备" : connecting ? "正在连接戒指…" : "尚未连接戒指";
+            card.addView(ui.text(sub, 14, Ui.TEXT2, false));
+
+            ui.gap(card, 14);
+            Button btn = searching
+                    ? ui.button(connecting ? "取消连接" : "停止扫描", false, client::disconnect)
+                    : ui.button("搜寻戒指", true, () -> beginBluetooth(hasRing ? address : null));
+            btn.setMinHeight(ui.dp(50));
+            card.addView(btn, new LinearLayout.LayoutParams(-1, -2));
+
+            if (scanning) {
+                ui.gap(card, 10);
+                discoveries = ui.col();
+                card.addView(discoveries);
+                renderDevices();
+                ui.gap(card, 6);
+                Button footer = ui.button("断开", false, () -> {});
+                ui.enable(footer, false);
+                footer.setMinHeight(ui.dp(48));
+                card.addView(footer, new LinearLayout.LayoutParams(-1, -2));
+            }
+            if (nightSavingShown) {
+                ui.gap(card, 11);
+                TextView nightNote = ui.text(NightPowerSaving.myPageNightNote(), 12, Ui.TEXT2, false);
+                nightNote.setGravity(Gravity.CENTER);
+                card.addView(nightNote, new LinearLayout.LayoutParams(-1, -2));
+            }
+        }
 
         root.addView(card);
         ui.gap(root, 10);
@@ -1087,15 +1125,12 @@ final class MyPage implements MainTab {
 
     private void deviceRow(LinearLayout card, String label, String value) {
         LinearLayout row = ui.row();
-        ui.pad(row, 0, 11);
+        ui.pad(row, 0, 10);
         ui.flex(row, ui.text(label, 14, Ui.TEXT2, false));
         TextView v = ui.text(value, 14, Ui.TEXT, true);
         v.setGravity(Gravity.END);
         row.addView(v);
         card.addView(row);
-        View line = new View(host);
-        line.setBackgroundColor(Ui.LINE);
-        card.addView(line, new LinearLayout.LayoutParams(-1, Math.max(1, ui.dp(1))));
     }
 
     private void paintSexChoice(Button button, boolean selected) {
